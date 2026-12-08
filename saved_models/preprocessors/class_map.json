@@ -1,0 +1,13 @@
+{
+  "raw_to_binary": {
+    "PC": 1,
+    "AFP": 0,
+    "NTP": 0
+  },
+  "binary_names": {
+    "1": "Planet Candidate (PC)",
+    "0": "Non-Planet / False Positive (AFP/NTP)"
+  },
+  "positive_label": 1,
+  "negative_label": 0
+}

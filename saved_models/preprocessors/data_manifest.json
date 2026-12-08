@@ -1,0 +1,113 @@
+{
+  "dataset_name": "NASA Kepler DR24 TCE / Google AstroNet Precomputed TFRecords",
+  "split_id": "kepler_dr24_local_view_group_stratified_seed42",
+  "random_seed": 42,
+  "feature_shape": [
+    201,
+    1
+  ],
+  "dtype": "float32",
+  "preprocessing": {
+    "astronet_pre_normalized": true,
+    "astronet_normalization_rule": "per_curve_median_zero_min_minus_one",
+    "use_secondary_scaler": false,
+    "secondary_scaler_artifact": null,
+    "justification": "Each AstroNet local_view curve is already centered at median=0.0 and scaled to min=-1.0; adding a global scaler would distort baseline zero-flux alignment.",
+    "train_only_flux_stats": {
+      "mean": -0.033365,
+      "std": 0.427703,
+      "min": -1.0,
+      "max": 55.329643,
+      "median_of_medians": 0.0,
+      "median_of_mins": -1.0
+    }
+  },
+  "audit": {
+    "total_raw_records": 15737,
+    "total_usable_records": 15737,
+    "dropped_records": {},
+    "total_dropped": 0,
+    "raw_label_counts": {
+      "PC": 3600,
+      "NTP": 2541,
+      "AFP": 9596
+    },
+    "binary_label_counts": {
+      "1_PC": 3600,
+      "0_NonPC": 12137
+    },
+    "unique_kepids_total": 9865,
+    "original_partition_counts": {
+      "train": 12589,
+      "val": 1574,
+      "test": 1574
+    },
+    "original_kepid_overlap": {
+      "train_val": 849,
+      "train_test": 851,
+      "val_test": 151
+    }
+  },
+  "split_strategy": {
+    "method": "StratifiedGroupKFold(n_splits=20, shuffle=True, random_state=42)",
+    "group_column": "kepid",
+    "target_ratios": {
+      "train": 0.7,
+      "val": 0.15,
+      "test": 0.15
+    },
+    "new_split_reason": "Original AstroNet TFRecord partitions share kepid targets across splits (train_val=849, train_test=851, val_test=151).",
+    "verified_kepid_overlap": {
+      "train_val": 0,
+      "train_test": 0,
+      "val_test": 0
+    }
+  },
+  "splits": {
+    "train": {
+      "count": 11021,
+      "unique_kepids": 6905,
+      "positive_pc": 2523,
+      "negative_non_pc": 8498,
+      "positive_rate": 0.2289,
+      "raw_label_counts": {
+        "AFP": 6681,
+        "PC": 2523,
+        "NTP": 1817
+      }
+    },
+    "val": {
+      "count": 2358,
+      "unique_kepids": 1480,
+      "positive_pc": 537,
+      "negative_non_pc": 1821,
+      "positive_rate": 0.2277,
+      "raw_label_counts": {
+        "NTP": 352,
+        "AFP": 1469,
+        "PC": 537
+      }
+    },
+    "test": {
+      "count": 2358,
+      "unique_kepids": 1480,
+      "positive_pc": 540,
+      "negative_non_pc": 1818,
+      "positive_rate": 0.229,
+      "raw_label_counts": {
+        "PC": 540,
+        "AFP": 1446,
+        "NTP": 372
+      }
+    }
+  },
+  "train_class_weights": {
+    "0": 0.648447,
+    "1": 2.184106
+  },
+  "artifacts": {
+    "processed_cache": "data/processed/exoplanet_local_view.npz",
+    "split_indices": "saved_models/preprocessors/split_indices.npz",
+    "class_map": "saved_models/preprocessors/class_map.json"
+  }
+}
