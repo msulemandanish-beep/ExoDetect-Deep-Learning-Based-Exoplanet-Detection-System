@@ -69,6 +69,101 @@ outputs:
   plots_dir: experiments/plots
   metrics_table: experiments/lab3_baselines_table.csv
   reports_dir: reports
+  proposed_dir: saved_models/proposed
+  ablations_dir: saved_models/ablations
+  explainability_dir: experiments/explainability
+  figures_dir: reports/figures
+  error_cases_dir: reports/figures/error_cases
+  proposed_history_csv: experiments/lab4_proposed_history.csv
+  ablation_results_csv: experiments/lab4_ablation_results.csv
+  ablation_histories_dir: experiments/ablation_histories
+  ablation_table: experiments/lab4_ablation_results.csv
+  test_results_csv: experiments/lab4_test_results.csv
+  test_results_json: experiments/lab4_test_results.json
+  failure_cases_dir: experiments/failure_cases
+  failure_cases_csv: experiments/lab4_failure_cases.csv
+  shap_dir: experiments/shap
+  shap_plots_dir: experiments/shap/plots
+  shap_case_results_csv: experiments/shap/shap_case_results.csv
+  shap_case_results_json: experiments/shap/shap_case_results.json
+  shap_summary_json: experiments/shap/shap_summary.json
+  master_comparison_table: experiments/lab4_master_comparison.csv
+
+explainability:
+  method: DeepExplainer
+  background_size: 50
+  background_seed: 42
+  background_strategy: stratified_train_only
+  additivity_tolerance: 0.001
+
+proposed_model:
+  name: exodetect_res_se_cnn
+  display_name: Residual SE-Attention CNN
+  stem_filters: 32
+  stem_kernel_size: 5
+  block_filters: [32, 64]
+  block_kernel_sizes: [5, 3]
+  pool_size: 2
+  se_ratio: 4
+  dense_units: 32
+  dropout: 0.3
+  use_residual: true
+  use_se: true
+
+focal_loss:
+  gamma: 2.0
+  # Complement of training-set PC prevalence (1 - 2523/11021 = 0.7711), rounded to 0.75
+  alpha: 0.75
+  from_logits: false
+  use_class_weights: false
+
+proposed_training:
+  batch_size: 32
+  max_epochs: 50
+  learning_rate: 0.001
+  clipnorm: 1.0
+  optimizer: adam
+  loss: binary_focal_loss
+  early_stopping_patience: 7
+  early_stopping_monitor: val_loss
+  use_class_weights: false
+  prediction_threshold: 0.5
+
+ablation:
+  use_class_weights: false
+  variants:
+    full_res_se_focal:
+      label: Variant A — Full Proposed
+      short_label: A (Full+Focal)
+      removed_component: None (Residual + SE + BinaryFocalLoss)
+      use_residual: true
+      use_se: true
+      use_focal_loss: true
+      checkpoint_name: full_res_se_focal.keras
+    no_se_focal:
+      label: Variant B — Without SE
+      short_label: B (w/o SE)
+      removed_component: Squeeze-and-Excitation Attention
+      use_residual: true
+      use_se: false
+      use_focal_loss: true
+      checkpoint_name: no_se_focal.keras
+    no_residual_focal:
+      label: Variant C — Without Residual
+      short_label: C (w/o Residual)
+      removed_component: Residual Skip Connections
+      use_residual: false
+      use_se: true
+      use_focal_loss: true
+      checkpoint_name: no_residual_focal.keras
+    full_res_se_bce:
+      label: Variant D — BCE Loss
+      short_label: D (w/ BCE)
+      removed_component: BinaryFocalLoss (Unweighted BinaryCrossentropy)
+      use_residual: true
+      use_se: true
+      use_focal_loss: false
+      checkpoint_name: full_res_se_bce.keras
 
 dataset_source:
   name: NASA Kepler DR24 TCE / Google AstroNet Precomputed TFRecords
