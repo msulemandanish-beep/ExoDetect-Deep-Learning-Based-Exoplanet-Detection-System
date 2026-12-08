@@ -2,7 +2,7 @@
 
 **Project:** ExoDetect — Deep Learning-Based Exoplanet Candidate Detection  
 **Evaluation Split:** Locked Group-Disjoint Held-Out Test Set (`N = 2,358`, `1,480` unique `kepid`s, `540 PC` / `1,818 Non-PC`, threshold `0.5`, `0` overlap with Train/Val)  
-**Source Artifacts:** [experiments/lab3_baselines_table.csv](file:///E:/7th%20Semester/ANN%20%26%20Deep%20Learning/ExoDetect%20Project/experiments/lab3_baselines_table.csv), [saved_models/weights_manifest.json](file:///E:/7th%20Semester/ANN%20%26%20Deep%20Learning/ExoDetect%20Project/saved_models/weights_manifest.json)
+**Source Artifacts:** [experiments/lab3_baselines_table.csv](../experiments/lab3_baselines_table.csv), [saved_models/weights_manifest.json](../saved_models/weights_manifest.json)
 
 ---
 
@@ -41,7 +41,7 @@ While **1D CNN** leads every discrimination metric (`Macro-F1 = 0.8780`, `ROC-AU
 - Meanwhile, `39` true `PC`s (`7.2%` FN rate) were missed, likely representing shallower, lower-SNR, or noisy transits where a shallow 2-layer CNN lacked multi-scale feature depth.
 
 ### Gap 3 — Unidirectional Temporal Forgetting & Optimization Instability (`LSTM` / `GRU`)
-In [training_history.png](file:///E:/7th%20Semester/ANN%20%26%20Deep%20Learning/ExoDetect%20Project/experiments/plots/training_history.png):
+In [training_history.png](../experiments/plots/training_history.png):
 - **LSTM** achieved its lowest validation loss at **Epoch 3** (`0.4177`), then spiked sharply to `val_loss = 0.6634` (`train_loss = 0.6884`) at Epoch 5 before early stopping at Epoch 10.
 - **GRU** peaked at **Epoch 5** (`val_loss = 0.4257`) and steadily degraded upward (`val_loss = 0.6893` at Epoch 11).
 - Unidirectional RNNs process bins `0 -> 200` sequentially and retain only the final hidden state at bin `200`, forcing transit morphology observed around bins `90–110` to survive ~90–100 noisy out-of-transit steps.

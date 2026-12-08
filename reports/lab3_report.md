@@ -20,7 +20,7 @@ The Week 1 (Lab Assignment 3) objectives are:
 
 ## 2. Literature Survey Summary (2024–2026)
 
-Six verified peer-reviewed journal papers (2024–2026) anchor our baseline choices and planned extensions (full bibliographic analysis in [reports/literature_review.md](file:///E:/7th%20Semester/ANN%20%26%20Deep%20Learning/ExoDetect%20Project/reports/literature_review.md)):
+Six verified peer-reviewed journal papers (2024–2026) anchor our baseline choices and planned extensions (full bibliographic analysis in [reports/literature_review.md](literature_review.md)):
 
 | Study | Journal (Year) | Scope | Dataset & Method | Key Verified Finding | Mapping |
 |---|---|---|---|---|---|
@@ -37,7 +37,7 @@ Six verified peer-reviewed journal papers (2024–2026) anchor our baseline choi
 
 We use Google Research's precomputed AstroNet TFRecord dataset derived from the **NASA Kepler Q1–Q17 DR24 TCE table** (`10` shards, `~138 MB` total). Each record stores a `201`-point phase-folded `local_view` centered on the transit event (`(batch_size, 201, 1)`, `float32`), disposition label `av_training_set`, and star identifier `kepid`.
 
-- **Dataset Integrity Audit:** Across all `15,737` records (`9,865` unique Kepler stars), verification in [src/data_pipeline.py](file:///E:/7th%20Semester/ANN%20%26%20Deep%20Learning/ExoDetect%20Project/src/data_pipeline.py) confirmed `0` missing/unknown labels, `0` invalid sequence lengths, `0` NaN/Inf values, and `0` zero-variance curves. Class totals are `PC = 3,600` (`22.88%`), `AFP = 9,596` (`60.98%`), and `NTP = 2,541` (`16.15%`), yielding `3,600` positives (`1`) and `12,137` negatives (`0`).
+- **Dataset Integrity Audit:** Across all `15,737` records (`9,865` unique Kepler stars), verification in [src/data_pipeline.py](../src/data_pipeline.py) confirmed `0` missing/unknown labels, `0` invalid sequence lengths, `0` NaN/Inf values, and `0` zero-variance curves. Class totals are `PC = 3,600` (`22.88%`), `AFP = 9,596` (`60.98%`), and `NTP = 2,541` (`16.15%`), yielding `3,600` positives (`1`) and `12,137` negatives (`0`).
 - **Critical Target Leakage Discovery & Fix:** AstroNet's original `generate_input_records.py` shuffled individual TCE rows without grouping by target star `kepid`, resulting in **`849` shared stars between train/val, `851` between train/test, and `151` between val/test**. To eliminate star-level leakage, all `15,737` canonically sorted records were re-partitioned via `StratifiedGroupKFold(n_splits=20, shuffle=True, random_state=42)` into locked **70% / 15% / 15%** splits:
   - **Train:** `11,021` samples (`6,905` stars, `2,523 PC`, `22.89%`)
   - **Validation:** `2,358` samples (`1,480` stars, `537 PC`, `22.77%`)
