@@ -31,6 +31,7 @@ training:
   batch_size: 32
   max_epochs: 50
   learning_rate: 0.001
+  clipnorm: 1.0
   optimizer: adam
   loss: binary_crossentropy
   early_stopping_patience: 7
