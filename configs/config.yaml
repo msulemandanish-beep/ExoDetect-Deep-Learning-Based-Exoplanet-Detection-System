@@ -1,0 +1,86 @@
+project:
+  name: ExoDetect
+  course: AIC380 - Artificial Neural Networks & Deep Learning
+  phase: week1-lab3
+  version: v1.0-lab3
+  seed: 42
+
+data:
+  raw_dir: data/raw
+  processed_dir: data/processed
+  input_length: 201
+  num_channels: 1
+  view_feature: local_view
+  label_feature: av_training_set
+  group_feature: kepid
+  allowed_labels:
+    - PC
+    - AFP
+    - NTP
+  class_map:
+    PC: 1
+    AFP: 0
+    NTP: 0
+  split_ratios:
+    train: 0.70
+    val: 0.15
+    test: 0.15
+  use_secondary_scaler: false
+
+training:
+  batch_size: 32
+  max_epochs: 50
+  learning_rate: 0.001
+  optimizer: adam
+  loss: binary_crossentropy
+  early_stopping_patience: 7
+  early_stopping_monitor: val_loss
+  class_weight: balanced
+  prediction_threshold: 0.5
+  latency_warmup_runs: 10
+  latency_benchmark_runs: 100
+
+models:
+  cnn:
+    conv_filters: [32, 64]
+    kernel_size: 5
+    pool_size: 2
+    dense_units: 32
+    dropout: 0.3
+  lstm:
+    units: 32
+    dense_units: 16
+    dropout: 0.3
+  gru:
+    units: 32
+    dense_units: 16
+    dropout: 0.3
+  bilstm:
+    units: 32
+    dense_units: 16
+    dropout: 0.3
+
+outputs:
+  preprocessors_dir: saved_models/preprocessors
+  baselines_dir: saved_models/baselines
+  weights_manifest: saved_models/weights_manifest.json
+  experiments_dir: experiments
+  plots_dir: experiments/plots
+  metrics_table: experiments/lab3_baselines_table.csv
+  reports_dir: reports
+
+dataset_source:
+  name: NASA Kepler DR24 TCE / Google AstroNet Precomputed TFRecords
+  gdrive_folder_url: https://drive.google.com/drive/folders/1Gw-o7sgWC1Y_mlaehN85qH5XC161EHSE
+  astronet_docs_url: https://github.com/google-research/exoplanet-ml/blob/master/exoplanet-ml/astronet/README.md
+  shards:
+    train-00000-of-00008: 144fP1v-mlA0I4H2yKnUZK5st_TmeJESY
+    train-00001-of-00008: 1ubp6I9C951uggPw2qzTNfxXWqjByvM5v
+    train-00002-of-00008: 1q4MAH3GdsA8ZhxHDG_je3jJgvBT5bJ0Q
+    train-00003-of-00008: 15TpHABm8R8iHz5f09LdltvVs65YipgZ6
+    train-00004-of-00008: 1QO98ztq1EntyC8wu0VMrIb8ZSJXBNoqm
+    train-00005-of-00008: 1-KHqAwSTq0t0_LEQY-B6QJYyBJ6IG7a_
+    train-00006-of-00008: 1KoKCn3_2QKhc5I7gOBt7wKi1kf7fh4nm
+    train-00007-of-00008: 1kIbmzQlDur5On8lZcvYcRQp4_6MrqJi_
+    val-00000-of-00001: 1yGrs883G2U-IkXUrM7pxXwgWl3Z2AQFg
+    test-00000-of-00001: 12oREWaNDtkFrBd9qteCCkb8MfxCFRsL1
