@@ -1,0 +1,2033 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ExoDetect — Deep Learning-Based Exoplanet Detection System</title>
+  <style>
+    :root {
+      --bg-deep: #050b18;
+      --bg-panel: #0b152a;
+      --bg-card: #0f1d38;
+      --bg-elevated: #142447;
+      --border-subtle: rgba(148, 163, 184, 0.18);
+      --border-accent: rgba(56, 189, 248, 0.45);
+      --navy-brand: #1e3a8a;
+      --blue-accent: #3b82f6;
+      --cyan-accent: #38bdf8;
+      --cyan-soft: rgba(56, 189, 248, 0.14);
+      --amber-accent: #f59e0b;
+      --red-soft: #ef4444;
+      --emerald-soft: #10b981;
+      --text-primary: #f8fafc;
+      --text-secondary: #cbd5e1;
+      --text-muted: #94a3b8;
+      --font-sans: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+      --font-mono: "Consolas", "Cascadia Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      --ease-slide: cubic-bezier(0.22, 1, 0.36, 1);
+      --transition-ms: 460ms;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-deep);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+    }
+
+    /* Main Deck Viewport */
+    .deck {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background:
+        radial-gradient(ellipse 85% 65% at 75% 18%, rgba(30, 58, 138, 0.28), transparent 65%),
+        radial-gradient(ellipse 70% 60% at 15% 85%, rgba(14, 116, 144, 0.12), transparent 60%),
+        var(--bg-deep);
+    }
+
+    .slide {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: clamp(16px, 2.8vh, 42px) clamp(20px, 4vw, 72px) clamp(56px, 6.8vh, 76px);
+      overflow-x: hidden;
+      overflow-y: auto;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transform: translate3d(28px, 0, 0);
+      transition:
+        opacity var(--transition-ms) var(--ease-slide),
+        transform var(--transition-ms) var(--ease-slide),
+        visibility 0s linear var(--transition-ms);
+      z-index: 1;
+    }
+
+    .slide.is-exiting-left {
+      transform: translate3d(-28px, 0, 0);
+    }
+
+    .slide.is-exiting-right {
+      transform: translate3d(28px, 0, 0);
+    }
+
+    .slide.is-active {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transform: translate3d(0, 0, 0);
+      transition:
+        opacity var(--transition-ms) var(--ease-slide),
+        transform var(--transition-ms) var(--ease-slide),
+        visibility 0s linear 0s;
+      z-index: 2;
+    }
+
+    .stage {
+      width: 100%;
+      max-width: min(1480px, 94vw);
+      margin: auto 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      position: relative;
+      z-index: 2;
+    }
+
+    /* Staggered Reveals (active-slide gated) */
+    .reveal {
+      opacity: 0;
+      transform: translateY(14px);
+      transition:
+        opacity 480ms var(--ease-slide),
+        transform 480ms var(--ease-slide);
+    }
+    .slide.is-active .reveal {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    .slide.is-active .d1 { transition-delay: 70ms; }
+    .slide.is-active .d2 { transition-delay: 150ms; }
+    .slide.is-active .d3 { transition-delay: 240ms; }
+    .slide.is-active .d4 { transition-delay: 330ms; }
+    .slide.is-active .d5 { transition-delay: 420ms; }
+
+    /* Background Photo Layers (Restrained & Darkened) */
+    .bg-photo {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      pointer-events: none;
+      z-index: 0;
+      transition: transform 9s ease-out, opacity 900ms ease;
+    }
+
+    .bg-vignette-title {
+      position: absolute;
+      inset: 0;
+      background:
+        linear-gradient(90deg, rgba(5, 11, 24, 0.94) 0%, rgba(5, 11, 24, 0.78) 52%, rgba(5, 11, 24, 0.42) 100%),
+        linear-gradient(180deg, rgba(5, 11, 24, 0.55) 0%, transparent 35%, rgba(5, 11, 24, 0.88) 100%);
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    .bg-vignette-full {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at 50% 45%, rgba(5, 11, 24, 0.72) 0%, rgba(5, 11, 24, 0.94) 80%);
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    /* Typography System (Projector-ready at 1920x1080 & 1366x768) */
+    .kicker {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--font-mono);
+      font-size: clamp(11px, 0.88vw, 15px);
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--cyan-accent);
+      margin-bottom: clamp(8px, 1.2vh, 16px);
+    }
+    .kicker::before {
+      content: "";
+      display: inline-block;
+      width: 22px;
+      height: 2px;
+      background: var(--cyan-accent);
+    }
+
+    h1.hero-title {
+      font-size: clamp(44px, 5vw, 76px);
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      line-height: 1.05;
+      color: var(--text-primary);
+      margin-bottom: clamp(8px, 1.2vh, 14px);
+    }
+
+    h2.slide-title {
+      font-size: clamp(28px, 2.9vw, 52px);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.12;
+      color: var(--text-primary);
+      margin-bottom: clamp(8px, 1.1vh, 14px);
+    }
+
+    .lead {
+      font-size: clamp(16px, 1.48vw, 26px);
+      line-height: 1.4;
+      color: var(--text-secondary);
+      font-weight: 400;
+      max-width: 58ch;
+    }
+
+    .muted-note {
+      font-size: clamp(12px, 0.92vw, 15px);
+      color: var(--text-muted);
+      line-height: 1.45;
+    }
+
+    /* Layout Primitives */
+    .two-col {
+      display: grid;
+      grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.15fr);
+      gap: clamp(20px, 3vw, 48px);
+      align-items: center;
+      margin-top: clamp(14px, 2.2vh, 28px);
+    }
+
+    .two-col-wide-right {
+      display: grid;
+      grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.35fr);
+      gap: clamp(20px, 3vw, 48px);
+      align-items: center;
+      margin-top: clamp(14px, 2.2vh, 28px);
+    }
+
+    .three-col {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: clamp(14px, 1.8vw, 26px);
+      margin-top: clamp(14px, 2.2vh, 28px);
+    }
+
+    .panel {
+      background: rgba(11, 21, 42, 0.88);
+      border: 1px solid var(--border-subtle);
+      border-radius: 6px;
+      padding: clamp(14px, 1.8vh, 24px) clamp(16px, 1.6vw, 24px);
+    }
+
+    .panel-accent {
+      background: rgba(15, 29, 56, 0.92);
+      border: 1px solid var(--border-accent);
+      border-radius: 6px;
+      padding: clamp(14px, 1.8vh, 24px) clamp(16px, 1.6vw, 24px);
+    }
+
+    .clean-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: clamp(10px, 1.4vh, 16px);
+    }
+    .clean-list li {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      font-size: clamp(15px, 1.25vw, 21px);
+      line-height: 1.42;
+      color: var(--text-secondary);
+    }
+    .clean-list li::before {
+      content: "";
+      flex: 0 0 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--cyan-accent);
+      margin-top: 0.48em;
+    }
+
+    .pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: clamp(12px, 1.6vh, 20px);
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 4px;
+      background: rgba(30, 58, 138, 0.25);
+      border: 1px solid rgba(59, 130, 246, 0.35);
+      font-size: clamp(12px, 0.98vw, 16px);
+      color: var(--text-primary);
+      font-weight: 500;
+    }
+    .pill strong {
+      color: var(--cyan-accent);
+      font-weight: 700;
+    }
+
+    .disclaimer-bar {
+      margin-top: clamp(12px, 1.6vh, 20px);
+      padding: 10px 16px;
+      border-left: 3px solid var(--amber-accent);
+      background: rgba(245, 158, 11, 0.08);
+      border-radius: 0 4px 4px 0;
+      font-size: clamp(12px, 0.95vw, 15px);
+      color: #fde68a;
+      line-height: 1.45;
+    }
+
+    .info-bar {
+      margin-top: clamp(12px, 1.5vh, 18px);
+      padding: 10px 16px;
+      border-left: 3px solid var(--cyan-accent);
+      background: rgba(56, 189, 248, 0.08);
+      border-radius: 0 4px 4px 0;
+      font-size: clamp(12px, 0.95vw, 15px);
+      color: var(--text-secondary);
+    }
+
+    /* Slide 01 Specific */
+    .title-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
+      gap: clamp(20px, 3vw, 48px);
+      align-items: center;
+    }
+    .title-divider {
+      width: 84px;
+      height: 3px;
+      background: linear-gradient(90deg, var(--blue-accent), var(--cyan-accent));
+      margin: clamp(14px, 2vh, 24px) 0;
+    }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, max-content));
+      gap: 10px 36px;
+      margin-top: clamp(18px, 2.6vh, 32px);
+    }
+    .meta-item-label {
+      font-family: var(--font-mono);
+      font-size: clamp(10px, 0.78vw, 12px);
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--cyan-accent);
+      margin-bottom: 3px;
+    }
+    .meta-item-val {
+      font-size: clamp(13px, 1.05vw, 17px);
+      color: var(--text-secondary);
+    }
+
+    /* Slide 02 Visual Sequence */
+    .cosmos-seq {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: clamp(14px, 1.8vw, 24px);
+      margin-top: clamp(18px, 2.6vh, 32px);
+    }
+    .cosmos-card {
+      background: rgba(11, 21, 42, 0.9);
+      border: 1px solid var(--border-subtle);
+      border-radius: 6px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .cosmos-visual {
+      height: clamp(170px, 28vh, 290px);
+      position: relative;
+      background: #040914;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .cosmos-visual img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0.88;
+    }
+    .cosmos-caption {
+      padding: clamp(12px, 1.5vh, 18px) clamp(14px, 1.4vw, 20px);
+    }
+    .cosmos-caption h3 {
+      font-size: clamp(16px, 1.25vw, 21px);
+      margin-bottom: 4px;
+      color: var(--text-primary);
+    }
+    .cosmos-caption p {
+      font-size: clamp(13px, 1vw, 16px);
+      color: var(--text-muted);
+      line-height: 1.4;
+    }
+
+    /* Slide 02 Orbit CSS Animation (active only) */
+    .orbit-ring {
+      transform-origin: 180px 120px;
+    }
+    .slide.is-active .orbit-slow { animation: spinOrbit 18s linear infinite; }
+    .slide.is-active .orbit-med  { animation: spinOrbit 11s linear infinite; }
+    .slide.is-active .orbit-fast { animation: spinOrbit 6.5s linear infinite; }
+    @keyframes spinOrbit {
+      from { transform: rotate(0deg); }
+      to   { transform: rotate(360deg); }
+    }
+
+    /* Slide 05 & 08 SVG Path Draw Animations */
+    .draw-line {
+      stroke-dasharray: 1;
+      stroke-dashoffset: 1;
+    }
+    .slide.is-active .draw-line {
+      animation: drawStroke 2.6s var(--ease-slide) 250ms forwards;
+    }
+    .slide.is-active .draw-line-fast {
+      animation: drawStroke 1.8s var(--ease-slide) 200ms forwards;
+    }
+    .slide.is-active .draw-delay-2 {
+      animation: drawStroke 1.8s var(--ease-slide) 450ms forwards;
+    }
+    .slide.is-active .draw-delay-3 {
+      animation: drawStroke 1.8s var(--ease-slide) 700ms forwards;
+    }
+    @keyframes drawStroke {
+      to { stroke-dashoffset: 0; }
+    }
+
+    .transit-band {
+      opacity: 0;
+    }
+    .slide.is-active .transit-band-1 {
+      animation: bandFade 650ms ease 820ms forwards;
+    }
+    .slide.is-active .transit-band-2 {
+      animation: bandFade 650ms ease 1820ms forwards;
+    }
+    @keyframes bandFade {
+      to { opacity: 1; }
+    }
+
+    /* Slide 07 Bridge Diagram */
+    .bridge-row {
+      display: grid;
+      grid-template-columns: 1fr auto 1.15fr auto 1fr;
+      gap: clamp(10px, 1.3vw, 18px);
+      align-items: center;
+      margin-top: clamp(16px, 2.4vh, 30px);
+    }
+    .bridge-arrow {
+      color: var(--cyan-accent);
+      font-size: clamp(20px, 1.8vw, 28px);
+      font-weight: 700;
+    }
+    .screenshot-frame {
+      border-radius: 6px;
+      border: 1px solid var(--border-subtle);
+      background: #060d1c;
+      overflow: hidden;
+      cursor: zoom-in;
+      transition: border-color 220ms ease, transform 220ms ease;
+    }
+    .screenshot-frame:hover {
+      border-color: var(--cyan-accent);
+      transform: translateY(-2px);
+    }
+    .screenshot-frame img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    /* Slide 09 Workflow 5-Stage Horizontal */
+    .workflow-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: clamp(10px, 1.2vw, 18px);
+      margin-top: clamp(22px, 3vh, 38px);
+      position: relative;
+    }
+    .wf-step {
+      background: rgba(11, 21, 42, 0.92);
+      border: 1px solid var(--border-subtle);
+      border-top: 3px solid var(--blue-accent);
+      border-radius: 6px;
+      padding: clamp(14px, 2vh, 24px) clamp(12px, 1.2vw, 18px);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      opacity: 0;
+      transform: translateY(16px);
+    }
+    .slide.is-active .wf-step {
+      animation: wfPop 500ms var(--ease-slide) forwards;
+    }
+    .slide.is-active .wf-step:nth-child(1) { animation-delay: 140ms; }
+    .slide.is-active .wf-step:nth-child(2) { animation-delay: 280ms; }
+    .slide.is-active .wf-step:nth-child(3) { animation-delay: 420ms; }
+    .slide.is-active .wf-step:nth-child(4) { animation-delay: 560ms; border-top-color: var(--cyan-accent); }
+    .slide.is-active .wf-step:nth-child(5) { animation-delay: 700ms; border-top-color: var(--cyan-accent); }
+    @keyframes wfPop {
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .wf-num {
+      font-family: var(--font-mono);
+      font-size: clamp(11px, 0.85vw, 13px);
+      color: var(--cyan-accent);
+      letter-spacing: 0.1em;
+    }
+    .wf-title {
+      font-size: clamp(15px, 1.2vw, 20px);
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+    .wf-desc {
+      font-size: clamp(13px, 1vw, 16px);
+      color: var(--text-secondary);
+      line-height: 1.4;
+    }
+
+    /* Slide 10 Product Feature Showcase */
+    .feature-card {
+      background: rgba(11, 21, 42, 0.92);
+      border: 1px solid var(--border-subtle);
+      border-radius: 6px;
+      padding: clamp(12px, 1.4vh, 18px);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .feature-thumb {
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      overflow: hidden;
+      border-radius: 4px;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      background: #ffffff;
+      cursor: zoom-in;
+    }
+    .feature-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: top center;
+      display: block;
+    }
+    .feature-card h3 {
+      font-size: clamp(17px, 1.35vw, 22px);
+      color: var(--cyan-accent);
+    }
+
+    /* Slide 11 Results SVG Bars */
+    .bar-grow {
+      transform-origin: bottom;
+      transform: scaleY(0);
+    }
+    .slide.is-active .bar-grow {
+      animation: barRise 750ms var(--ease-slide) 250ms forwards;
+    }
+    @keyframes barRise {
+      to { transform: scaleY(1); }
+    }
+
+    /* Screen 13: Live Demo Transition */
+    .demo-preview-stack {
+      position: relative;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    /* Navigation Chrome & Presenter Controls */
+    .progress-track {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 3px;
+      background: rgba(148, 163, 184, 0.14);
+      z-index: 40;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--blue-accent), var(--cyan-accent));
+      transition: width 360ms var(--ease-slide);
+    }
+
+    .nav-hud {
+      position: fixed;
+      right: clamp(16px, 2vw, 32px);
+      bottom: 14px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 8px;
+      background: rgba(6, 13, 31, 0.84);
+      border: 1px solid var(--border-subtle);
+      border-radius: 6px;
+      z-index: 45;
+      opacity: 0.78;
+      transition: opacity 200ms ease;
+    }
+    .nav-hud:hover {
+      opacity: 1;
+    }
+
+    .brand-hud {
+      position: fixed;
+      left: clamp(16px, 2vw, 32px);
+      bottom: 18px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      z-index: 45;
+      opacity: 0.7;
+      pointer-events: none;
+    }
+
+    .hud-btn {
+      appearance: none;
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 5px 9px;
+      border-radius: 4px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
+    }
+    .hud-btn:hover:not(:disabled) {
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--text-primary);
+      border-color: rgba(56, 189, 248, 0.35);
+    }
+    .hud-btn:disabled {
+      opacity: 0.32;
+      cursor: default;
+    }
+    .slide-counter {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      color: var(--cyan-accent);
+      padding: 5px 10px;
+      min-width: 78px;
+      text-align: center;
+    }
+
+    /* Modals: Keyboard Help & Slide Overview & Lightbox */
+    .overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(3, 7, 16, 0.88);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 80;
+      padding: 24px;
+    }
+    .overlay.is-open {
+      display: flex;
+    }
+
+    .help-dialog {
+      width: 100%;
+      max-width: 540px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-accent);
+      border-radius: 8px;
+      padding: 26px 28px;
+    }
+    .help-dialog h3 {
+      font-size: 20px;
+      margin-bottom: 14px;
+      color: var(--text-primary);
+    }
+    .shortcut-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--border-subtle);
+      font-size: 14px;
+      color: var(--text-secondary);
+    }
+    .shortcut-row:last-child { border-bottom: none; }
+    kbd {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 4px;
+      padding: 3px 8px;
+      color: var(--cyan-accent);
+    }
+
+    .overview-dialog {
+      width: 100%;
+      max-width: 1080px;
+      max-height: 86vh;
+      overflow-y: auto;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-accent);
+      border-radius: 8px;
+      padding: 24px 28px;
+    }
+    .overview-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 12px;
+      margin-top: 14px;
+    }
+    .overview-item {
+      text-align: left;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 6px;
+      padding: 12px 14px;
+      cursor: pointer;
+      color: var(--text-primary);
+      transition: border-color 150ms ease, background 150ms ease;
+    }
+    .overview-item:hover, .overview-item.is-current {
+      border-color: var(--cyan-accent);
+      background: var(--bg-elevated);
+    }
+    .overview-idx {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--cyan-accent);
+      margin-bottom: 4px;
+    }
+    .overview-title {
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1.3;
+    }
+
+    .lightbox-img {
+      max-width: 92vw;
+      max-height: 88vh;
+      border-radius: 6px;
+      border: 1px solid var(--border-accent);
+      background: #fff;
+    }
+
+    /* Responsive Adjustments for 1366x768, 1024x720 & Narrow Viewports */
+    @media (max-width: 860px) {
+      .title-grid, .two-col, .two-col-wide-right {
+        grid-template-columns: 1fr;
+        gap: 14px;
+      }
+      .cosmos-seq, .three-col {
+        grid-template-columns: 1fr;
+        gap: 12px;
+      }
+      .cosmos-visual {
+        height: 120px;
+      }
+      .workflow-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .bridge-row {
+        grid-template-columns: 1fr;
+      }
+      .bridge-arrow {
+        transform: rotate(90deg);
+        justify-self: center;
+      }
+      .feature-thumb {
+        max-height: 140px;
+      }
+    }
+
+    @media (max-width: 560px) {
+      .brand-hud {
+        display: none;
+      }
+      .workflow-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-height: 790px) {
+      .slide {
+        padding-top: 14px;
+        padding-bottom: 54px;
+      }
+      .cosmos-visual {
+        height: 185px;
+      }
+      svg#transitSvg {
+        max-height: 52vh;
+      }
+      svg#keplerSampleSvg {
+        max-height: 29vh;
+      }
+      svg#resultsChartSvg {
+        max-height: 44vh;
+      }
+      .feature-thumb {
+        max-height: 24vh;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 1ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 1ms !important;
+      }
+      .reveal, .wf-step, .transit-band {
+        opacity: 1 !important;
+        transform: none !important;
+      }
+      .draw-line, .draw-line-fast, .draw-delay-2, .draw-delay-3 {
+        stroke-dashoffset: 0 !important;
+      }
+      .bar-grow {
+        transform: scaleY(1) !important;
+      }
+    }
+  </style>
+</head>
+<body>
+
+<main class="deck" id="deck" aria-live="polite">
+
+  <!-- ==================== SLIDE 01: TITLE ==================== -->
+  <section class="slide is-active" data-slide-label="01 / 12" data-slide-name="Title — ExoDetect">
+    <img class="bg-photo" src="assets/nasa_deep_field.jpg" alt="Hubble Deep Field backdrop (NASA/ESA)" style="opacity:0.34; object-position:center;" />
+    <div class="bg-vignette-title"></div>
+    <div class="stage">
+      <div class="title-grid">
+        <div>
+          <div class="kicker reveal d1">AIC380 · Semester Project Presentation</div>
+          <h1 class="hero-title reveal d2">ExoDetect</h1>
+          <p class="lead reveal d3" style="font-size:clamp(20px, 2vw, 32px); color:#e2e8f0;">
+            Deep Learning-Based Exoplanet Detection System
+          </p>
+          <div class="title-divider reveal d3"></div>
+          <div class="meta-grid reveal d4">
+            <div>
+              <div class="meta-item-label">Program &amp; Institution</div>
+              <div class="meta-item-val">BS Computer Science · COMSATS University Islamabad, Attock Campus</div>
+            </div>
+            <div>
+              <div class="meta-item-label">Course &amp; Instructor</div>
+              <div class="meta-item-val">AIC380 (Fall 2026) · Instructor: Maryam Bibi</div>
+            </div>
+            <div>
+              <div class="meta-item-label">Presenter &amp; Repository</div>
+              <div class="meta-item-val">@msulemandanish-beep (ExoDetect Project Team)</div>
+            </div>
+            <div>
+              <div class="meta-item-label">Data Domain</div>
+              <div class="meta-item-val">NASA Kepler DR24 Transit Light Curves</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="reveal d3" style="display:flex; justify-content:center;">
+          <svg viewBox="0 0 420 420" width="100%" style="max-width:420px;" role="img" aria-label="Distant star and transiting exoplanet horizon illustration">
+            <defs>
+              <radialGradient id="s1StarGrad" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stop-color="#fff7ed" />
+                <stop offset="45%" stop-color="#fbbf24" />
+                <stop offset="78%" stop-color="#d97706" stop-opacity="0.7" />
+                <stop offset="100%" stop-color="#050b18" stop-opacity="0" />
+              </radialGradient>
+              <radialGradient id="s1PlanetGrad" cx="35%" cy="35%" r="65%">
+                <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.55" />
+                <stop offset="35%" stop-color="#0f2547" />
+                <stop offset="100%" stop-color="#030712" />
+              </radialGradient>
+            </defs>
+            <ellipse cx="210" cy="210" rx="188" ry="62" fill="none" stroke="rgba(56,189,248,0.22)" stroke-width="1.2" stroke-dasharray="4 5" transform="rotate(-14 210 210)" />
+            <circle cx="210" cy="210" r="145" fill="url(#s1StarGrad)" opacity="0.28" />
+            <circle cx="210" cy="210" r="76" fill="url(#s1StarGrad)" />
+            <circle cx="258" cy="222" r="24" fill="url(#s1PlanetGrad)" stroke="rgba(125,211,252,0.45)" stroke-width="1" />
+            <text x="210" y="378" text-anchor="middle" fill="#94a3b8" font-size="13" font-family="Consolas, monospace">CANDIDATE TRANSIT SCREENING</text>
+          </svg>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 02: INTRODUCTION ==================== -->
+  <section class="slide" data-slide-label="02 / 12" data-slide-name="Are We Alone in the Universe?">
+    <div class="stage">
+      <div class="kicker reveal d1">01 · Cosmic Perspective</div>
+      <h2 class="slide-title reveal d2">Are We Alone in the Universe?</h2>
+      <p class="lead reveal d2">
+        Billions of stars. Countless planetary systems. Worlds waiting to be discovered.
+      </p>
+
+      <div class="cosmos-seq reveal d3">
+        <div class="cosmos-card">
+          <div class="cosmos-visual">
+            <img src="assets/nasa_deep_field.jpg" alt="Hubble eXtreme Deep Field showing distant galaxies (NASA/ESA)" />
+          </div>
+          <div class="cosmos-caption">
+            <h3>1. Galaxies &amp; Billions of Stars</h3>
+            <p>Each bright point in deep-field surveys holds entire galaxies of stars across cosmic space.</p>
+          </div>
+        </div>
+
+        <div class="cosmos-card">
+          <div class="cosmos-visual">
+            <svg viewBox="0 0 360 240" width="100%" height="100%" role="img" aria-label="Single distant host star">
+              <defs>
+                <radialGradient id="s2Star" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stop-color="#ffffff" />
+                  <stop offset="28%" stop-color="#fde68a" />
+                  <stop offset="62%" stop-color="#f59e0b" stop-opacity="0.45" />
+                  <stop offset="100%" stop-color="#040914" stop-opacity="0" />
+                </radialGradient>
+              </defs>
+              <rect width="360" height="240" fill="#040914" />
+              <circle cx="52" cy="48" r="1.3" fill="#94a3b8" />
+              <circle cx="304" cy="64" r="1.5" fill="#cbd5e1" />
+              <circle cx="88" cy="186" r="1.1" fill="#64748b" />
+              <circle cx="288" cy="192" r="1.4" fill="#94a3b8" />
+              <circle cx="180" cy="120" r="88" fill="url(#s2Star)" />
+              <circle cx="180" cy="120" r="24" fill="#fef3c7" />
+              <line x1="180" y1="62" x2="180" y2="178" stroke="rgba(254,243,199,0.28)" stroke-width="1" />
+              <line x1="122" y1="120" x2="238" y2="120" stroke="rgba(254,243,199,0.28)" stroke-width="1" />
+            </svg>
+          </div>
+          <div class="cosmos-caption">
+            <h3>2. Host Stars</h3>
+            <p>A telescope monitors steady starlight from individual stars far beyond Earth.</p>
+          </div>
+        </div>
+
+        <div class="cosmos-card">
+          <div class="cosmos-visual">
+            <svg viewBox="0 0 360 240" width="100%" height="100%" role="img" aria-label="Planetary system orbiting a host star">
+              <rect width="360" height="240" fill="#040914" />
+              <circle cx="180" cy="120" r="42" fill="none" stroke="rgba(148,163,184,0.25)" stroke-width="1" />
+              <circle cx="180" cy="120" r="72" fill="none" stroke="rgba(56,189,248,0.32)" stroke-width="1" />
+              <circle cx="180" cy="120" r="102" fill="none" stroke="rgba(148,163,184,0.22)" stroke-width="1" />
+              <circle cx="180" cy="120" r="14" fill="#fbbf24" />
+              <g class="orbit-ring orbit-fast">
+                <circle cx="222" cy="120" r="4.5" fill="#94a3b8" />
+              </g>
+              <g class="orbit-ring orbit-med">
+                <circle cx="180" cy="48" r="6.5" fill="#38bdf8" />
+              </g>
+              <g class="orbit-ring orbit-slow">
+                <circle cx="78" cy="120" r="7.5" fill="#60a5fa" />
+              </g>
+            </svg>
+          </div>
+          <div class="cosmos-caption">
+            <h3>3. Planetary Systems</h3>
+            <p>Multiple planets orbit distant stars—yet direct imaging is dwarfed by stellar glare.</p>
+          </div>
+        </div>
+      </div>
+
+      <p class="muted-note reveal d4" style="margin-top:12px;">
+        Deep-field image credit: NASA, ESA, and the Hubble Ultra Deep Field / eXtreme Deep Field team.
+      </p>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 03: WHAT IS AN EXOPLANET? ==================== -->
+  <section class="slide" data-slide-label="03 / 12" data-slide-name="A Planet Beyond Our Solar System">
+    <div class="stage">
+      <div class="kicker reveal d1">02 · Scientific Definition</div>
+      <h2 class="slide-title reveal d2">A Planet Beyond Our Solar System</h2>
+
+      <div class="two-col reveal d3">
+        <div>
+          <p class="lead" style="margin-bottom:20px;">
+            An <strong style="color:var(--cyan-accent);">exoplanet</strong> is any planet orbiting a star outside our own Solar System.
+          </p>
+          <ul class="clean-list">
+            <li>Orbits a distant host star light-years away from our Sun.</li>
+            <li>Comes in many sizes and forms—from rocky Earth-sized worlds to gas giants.</li>
+            <li>Some orbit inside temperate zones that may offer conditions suitable for life.</li>
+          </ul>
+          <div class="info-bar">
+            Because exoplanets are tiny and faint next to blazing host stars, astronomers rarely see them directly—we look for subtle clues in the star's light.
+          </div>
+        </div>
+
+        <div class="panel">
+          <svg viewBox="0 0 640 360" width="100%" role="img" aria-label="Comparison between Our Solar System and a Distant Star System hosting an Exoplanet">
+            <rect width="640" height="360" fill="#071022" rx="4" />
+            <!-- Left: Solar System -->
+            <text x="150" y="34" text-anchor="middle" fill="#cbd5e1" font-size="15" font-weight="700">OUR SOLAR SYSTEM</text>
+            <circle cx="150" cy="185" r="34" fill="none" stroke="rgba(148,163,184,0.22)" />
+            <circle cx="150" cy="185" r="62" fill="none" stroke="rgba(59,130,246,0.35)" />
+            <circle cx="150" cy="185" r="94" fill="none" stroke="rgba(148,163,184,0.2)" />
+            <circle cx="150" cy="185" r="17" fill="#fbbf24" />
+            <text x="150" y="216" text-anchor="middle" fill="#fde68a" font-size="12" font-family="Consolas, monospace">Sun</text>
+            <circle cx="212" cy="185" r="6" fill="#60a5fa" />
+            <text x="220" y="172" fill="#93c5fd" font-size="12">Earth</text>
+            <circle cx="96" cy="108" r="8" fill="#cbd5e1" opacity="0.65" />
+
+            <!-- Divider -->
+            <line x1="320" y1="24" x2="320" y2="336" stroke="rgba(56,189,248,0.35)" stroke-width="1.5" stroke-dasharray="6 6" />
+            <rect x="248" y="302" width="144" height="24" rx="4" fill="#0b152a" stroke="rgba(56,189,248,0.35)" />
+            <text x="320" y="318" text-anchor="middle" fill="#38bdf8" font-size="11" font-family="Consolas, monospace">LIGHT-YEARS AWAY</text>
+
+            <!-- Right: Exoplanet System -->
+            <text x="490" y="34" text-anchor="middle" fill="#38bdf8" font-size="15" font-weight="700">DISTANT STAR SYSTEM</text>
+            <circle cx="490" cy="185" r="46" fill="none" stroke="rgba(148,163,184,0.22)" />
+            <circle cx="490" cy="185" r="84" fill="none" stroke="rgba(56,189,248,0.5)" stroke-width="1.5" />
+            <circle cx="490" cy="185" r="20" fill="#fed7aa" />
+            <text x="490" y="220" text-anchor="middle" fill="#fed7aa" font-size="12" font-family="Consolas, monospace">Distant Star</text>
+
+            <circle cx="556" cy="133" r="9.5" fill="#38bdf8" stroke="#f8fafc" stroke-width="1.5" />
+            <line x1="556" y1="120" x2="556" y2="86" stroke="#38bdf8" stroke-width="1.2" />
+            <rect x="478" y="60" width="146" height="28" rx="4" fill="#0e2244" stroke="#38bdf8" />
+            <text x="551" y="79" text-anchor="middle" fill="#f8fafc" font-size="12.5" font-weight="700">EXOPLANET</text>
+          </svg>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 04: THE TRANSIT METHOD ==================== -->
+  <section class="slide" data-slide-label="04 / 12" data-slide-name="The Transit Method">
+    <div class="stage">
+      <div class="kicker reveal d1">03 · Discovery Physics</div>
+      <h2 class="slide-title reveal d2">The Transit Method</h2>
+      <p class="lead reveal d2">
+        When a planet crosses in front of its host star from our perspective, the observed brightness decreases slightly.
+      </p>
+
+      <div class="panel reveal d3" style="margin-top:clamp(14px, 2vh, 24px);">
+        <svg id="transitSvg" viewBox="0 0 980 390" width="100%" role="img" aria-label="Animated diagram showing planet orbiting star, passing between star and observer, causing brightness decrease">
+          <rect width="980" height="390" fill="#071022" rx="4" />
+
+          <defs>
+            <radialGradient id="s4StarGrad" cx="45%" cy="45%" r="55%">
+              <stop offset="0%" stop-color="#fffbeb" />
+              <stop offset="55%" stop-color="#fbbf24" />
+              <stop offset="100%" stop-color="#d97706" />
+            </radialGradient>
+            <linearGradient id="s4LightBeam" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#fde68a" stop-opacity="0.16" />
+              <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.04" />
+            </linearGradient>
+          </defs>
+
+          <!-- Light cone from Star toward Observer -->
+          <polygon points="270,115 740,175 740,215 270,275" fill="url(#s4LightBeam)" />
+          <line x1="340" y1="195" x2="732" y2="195" stroke="rgba(253,230,138,0.28)" stroke-width="1.2" stroke-dasharray="5 5" />
+
+          <!-- Star & Orbital Back-Half -->
+          <path id="orbitBack" d="M 105,195 A 165,52 0 0,1 435,195" fill="none" stroke="rgba(56,189,248,0.22)" stroke-width="1.5" stroke-dasharray="5 5" />
+
+          <!-- Planet Behind Star (toggled cleanly in JS) -->
+          <circle id="planetBack" cx="270" cy="143" r="14" fill="#1e293b" stroke="#64748b" stroke-width="1.2" visibility="hidden" />
+
+          <!-- Host Star Visible Disk -->
+          <circle cx="270" cy="195" r="78" fill="url(#s4StarGrad)" />
+          <text x="270" y="88" text-anchor="middle" fill="#fde68a" font-size="15" font-weight="700">HOST STAR</text>
+
+          <!-- Orbital Front-Half -->
+          <path id="orbitFront" d="M 435,195 A 165,52 0 0,1 105,195" fill="none" stroke="rgba(56,189,248,0.6)" stroke-width="2" />
+
+          <!-- Planet In Front Of Star -->
+          <circle id="planetFront" cx="270" cy="247" r="16" fill="#091122" stroke="#38bdf8" stroke-width="1.8" />
+          <text id="planetLabel" x="270" y="280" text-anchor="middle" fill="#38bdf8" font-size="13" font-weight="600">Orbiting Exoplanet</text>
+
+          <!-- Space Telescope / Observer -->
+          <g transform="translate(748, 152)">
+            <rect x="0" y="18" width="44" height="50" rx="5" fill="#142447" stroke="#38bdf8" stroke-width="1.8" />
+            <polygon points="-14,24 0,30 0,56 -14,62" fill="#1e3a8a" stroke="#60a5fa" stroke-width="1.4" />
+            <rect x="8" y="-4" width="28" height="16" rx="2" fill="#0f1d38" stroke="#60a5fa" stroke-width="1.2" />
+            <rect x="8" y="74" width="28" height="16" rx="2" fill="#0f1d38" stroke="#60a5fa" stroke-width="1.2" />
+            <text x="22" y="112" text-anchor="middle" fill="#f8fafc" font-size="14" font-weight="700">OBSERVER / TELESCOPE</text>
+          </g>
+
+          <!-- Live Observed Starlight Indicator -->
+          <g transform="translate(60, 314)">
+            <rect x="0" y="0" width="860" height="54" rx="6" fill="#0b152a" stroke="rgba(148,163,184,0.22)" />
+            <text x="22" y="32" fill="#cbd5e1" font-size="14" font-weight="600">OBSERVED BRIGHTNESS:</text>
+            <rect x="225" y="18" width="410" height="18" rx="4" fill="#050b18" stroke="rgba(148,163,184,0.25)" />
+            <rect id="brightnessBar" x="227" y="20" width="406" height="14" rx="3" fill="#38bdf8" />
+            <text id="brightnessPct" x="655" y="33" fill="#38bdf8" font-size="15" font-weight="700" font-family="Consolas, monospace">100.0% · Baseline</text>
+          </g>
+        </svg>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 05: UNDERSTANDING THE TRANSIT SIGNAL ==================== -->
+  <section class="slide" data-slide-label="05 / 12" data-slide-name="A Planet Leaves a Signature in Starlight">
+    <div class="stage">
+      <div class="kicker reveal d1">04 · From Starlight to Time-Series Data</div>
+      <h2 class="slide-title reveal d2">A Planet Leaves a Signature in Starlight</h2>
+      <p class="lead reveal d2">
+        Tracking brightness over time turns an orbiting planet into a repeating light-curve dip.
+      </p>
+
+      <div class="panel reveal d3" style="margin-top:clamp(14px, 2vh, 24px);">
+        <svg viewBox="0 0 980 380" width="100%" role="img" aria-label="Animated light curve plotting Relative Brightness versus Time with repeating transit dips">
+          <rect width="980" height="380" fill="#071022" rx="4" />
+
+          <!-- Grid lines -->
+          <line x1="110" y1="88"  x2="920" y2="88"  stroke="rgba(148,163,184,0.14)" stroke-dasharray="4 4" />
+          <line x1="110" y1="168" x2="920" y2="168" stroke="rgba(148,163,184,0.12)" stroke-dasharray="4 4" />
+          <line x1="110" y1="248" x2="920" y2="248" stroke="rgba(148,163,184,0.12)" stroke-dasharray="4 4" />
+
+          <!-- Transit Highlight Bands -->
+          <g class="transit-band transit-band-1">
+            <rect x="278" y="54" width="122" height="256" fill="rgba(56,189,248,0.1)" stroke="rgba(56,189,248,0.28)" stroke-dasharray="4 4" />
+            <text x="339" y="294" text-anchor="middle" fill="#38bdf8" font-size="13" font-weight="700">Transit 1</text>
+            <text x="339" y="72" text-anchor="middle" fill="#cbd5e1" font-size="12">Temporary Brightness Decrease</text>
+          </g>
+
+          <g class="transit-band transit-band-2">
+            <rect x="652" y="54" width="122" height="256" fill="rgba(56,189,248,0.1)" stroke="rgba(56,189,248,0.28)" stroke-dasharray="4 4" />
+            <text x="713" y="294" text-anchor="middle" fill="#38bdf8" font-size="13" font-weight="700">Repeated Dip</text>
+            <text x="713" y="72" text-anchor="middle" fill="#cbd5e1" font-size="12">Possible Orbital Pattern</text>
+          </g>
+
+          <!-- Axes -->
+          <line x1="110" y1="44"  x2="110" y2="310" stroke="#94a3b8" stroke-width="1.8" />
+          <line x1="110" y1="310" x2="928" y2="310" stroke="#94a3b8" stroke-width="1.8" />
+
+          <!-- Axis Labels -->
+          <text x="36" y="180" text-anchor="middle" fill="#cbd5e1" font-size="15" font-weight="600" transform="rotate(-90 36 180)">Relative Brightness</text>
+          <text x="515" y="352" text-anchor="middle" fill="#cbd5e1" font-size="15" font-weight="600">Time</text>
+          <text x="98" y="92" text-anchor="end" fill="#94a3b8" font-size="12" font-family="Consolas, monospace">1.00</text>
+          <text x="98" y="252" text-anchor="end" fill="#94a3b8" font-size="12" font-family="Consolas, monospace">0.99</text>
+
+          <!-- Labels inside curve -->
+          <text x="195" y="74" text-anchor="middle" fill="#94a3b8" font-size="12.5">Stable Starlight</text>
+          <text x="526" y="74" text-anchor="middle" fill="#94a3b8" font-size="12.5">Returns to Normal</text>
+
+          <!-- Plotted Realistic Light Curve (pathLength=1 for exact stroke drawing) -->
+          <path
+            class="draw-line"
+            pathLength="1"
+            fill="none"
+            stroke="#38bdf8"
+            stroke-width="3.2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            d="M 116,90 L 138,87 L 156,92 L 176,86 L 198,90 L 220,87 L 242,91 L 264,88 L 284,89
+               L 296,118 L 308,186 L 318,238 L 328,252 L 340,254 L 352,251 L 362,235 L 374,182 L 386,116 L 398,89
+               L 422,87 L 444,91 L 468,86 L 494,90 L 518,88 L 542,92 L 566,86 L 590,89 L 614,91 L 638,87 L 658,89
+               L 670,120 L 682,188 L 692,237 L 702,252 L 714,253 L 726,250 L 736,236 L 748,180 L 760,115 L 772,89
+               L 798,91 L 824,87 L 848,90 L 874,88 L 902,91 L 916,88"
+          />
+        </svg>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 06: THE DETECTION CHALLENGE ==================== -->
+  <section class="slide" data-slide-label="06 / 12" data-slide-name="Not Every Brightness Dip Is a Planet">
+    <div class="stage">
+      <div class="kicker reveal d1">05 · Why Automated Screening Is Necessary</div>
+      <h2 class="slide-title reveal d2">Not Every Brightness Dip Is a Planet</h2>
+      <p class="lead reveal d2">
+        Planetary signals can be subtle and difficult to separate from stellar variability and noise.
+      </p>
+
+      <div class="three-col reveal d3">
+        <!-- 1. Possible Planetary Transit -->
+        <div class="panel-accent">
+          <div class="kicker" style="margin-bottom:8px;">Signal Type A</div>
+          <h3 style="font-size:clamp(16px, 1.3vw, 22px); margin-bottom:10px;">Possible Planetary Transit</h3>
+          <svg viewBox="0 0 320 155" width="100%" role="img" aria-label="Clean planetary transit light curve">
+            <rect width="320" height="155" fill="#060e1e" rx="4" />
+            <line x1="18" y1="36" x2="302" y2="36" stroke="rgba(148,163,184,0.2)" stroke-dasharray="4 4" />
+            <rect x="116" y="18" width="88" height="120" fill="rgba(56,189,248,0.08)" />
+            <path class="draw-line-fast" pathLength="1" fill="none" stroke="#38bdf8" stroke-width="2.6" stroke-linejoin="round"
+              d="M 18,37 L 42,35 L 68,38 L 92,35 L 116,37 L 128,62 L 138,118 L 148,128 L 160,129 L 172,128 L 182,116 L 192,60 L 204,37 L 230,35 L 258,38 L 284,36 L 302,37" />
+          </svg>
+          <p class="muted-note" style="margin-top:10px;">
+            Smooth baseline outside transit with a consistent, symmetric dip around zero phase.
+          </p>
+        </div>
+
+        <!-- 2. Stellar Activity / False Positive -->
+        <div class="panel">
+          <div class="kicker" style="color:var(--amber-accent); margin-bottom:8px;">Signal Type B</div>
+          <h3 style="font-size:clamp(16px, 1.3vw, 22px); margin-bottom:10px;">Stellar Activity &amp; Mimics</h3>
+          <svg viewBox="0 0 320 155" width="100%" role="img" aria-label="Stellar activity and V-shaped mimic light curve">
+            <rect width="320" height="155" fill="#060e1e" rx="4" />
+            <line x1="18" y1="36" x2="302" y2="36" stroke="rgba(148,163,184,0.2)" stroke-dasharray="4 4" />
+            <path class="draw-delay-2" pathLength="1" fill="none" stroke="#f59e0b" stroke-width="2.6" stroke-linejoin="round"
+              d="M 18,46 Q 48,22 76,48 T 126,42 L 146,95 L 160,132 L 174,94 L 194,40 Q 226,20 256,52 T 302,38" />
+          </svg>
+          <p class="muted-note" style="margin-top:10px;">
+            Starspots, stellar oscillations, or grazing eclipsing binaries create competing dips.
+          </p>
+        </div>
+
+        <!-- 3. Instrument Noise -->
+        <div class="panel">
+          <div class="kicker" style="color:var(--red-soft); margin-bottom:8px;">Signal Type C</div>
+          <h3 style="font-size:clamp(16px, 1.3vw, 22px); margin-bottom:10px;">Instrument Noise</h3>
+          <svg viewBox="0 0 320 155" width="100%" role="img" aria-label="Noisy spacecraft artifact light curve">
+            <rect width="320" height="155" fill="#060e1e" rx="4" />
+            <line x1="18" y1="68" x2="302" y2="68" stroke="rgba(148,163,184,0.2)" stroke-dasharray="4 4" />
+            <path class="draw-delay-3" pathLength="1" fill="none" stroke="#f87171" stroke-width="2.3" stroke-linejoin="round"
+              d="M 18,74 L 34,54 L 48,86 L 64,60 L 78,26 L 94,78 L 112,64 L 128,96 L 144,58 L 162,134 L 172,62 L 188,48 L 206,82 L 222,38 L 240,76 L 260,55 L 280,90 L 302,66" />
+          </svg>
+          <p class="muted-note" style="margin-top:10px;">
+            Spacecraft jitter, sudden flux jumps, and measurement noise mimic transient drops.
+          </p>
+        </div>
+      </div>
+
+      <div class="info-bar reveal d4" style="text-align:center; border-left:none; border-top:2px solid var(--cyan-accent); border-radius:4px; margin-top:clamp(16px, 2.2vh, 26px);">
+        <strong style="color:var(--text-primary); font-size:clamp(16px, 1.35vw, 22px);">We need reliable signal analysis.</strong>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 07: INTRODUCING EXODETECT ==================== -->
+  <section class="slide" data-slide-label="07 / 12" data-slide-name="Introducing ExoDetect">
+    <div class="stage">
+      <div class="kicker reveal d1">06 · Our Solution</div>
+      <h2 class="slide-title reveal d2">Introducing ExoDetect</h2>
+      <p class="lead reveal d2">
+        Deep Learning for Astronomical Signal Analysis — an interactive system that examines stellar light curves and identifies potential planet-candidate signals.
+      </p>
+
+      <div class="bridge-row reveal d3">
+        <div class="panel" style="text-align:center;">
+          <div class="meta-item-label">Step 1 · Observation</div>
+          <h3 style="font-size:clamp(16px, 1.25vw, 20px); margin:6px 0 10px;">Astronomical Light Curve</h3>
+          <svg viewBox="0 0 220 90" width="100%" role="img" aria-label="Compact input light curve">
+            <rect width="220" height="90" fill="#060e1e" rx="4" />
+            <path fill="none" stroke="#38bdf8" stroke-width="2.2" d="M 10,28 L 56,28 L 78,28 L 94,70 L 110,72 L 126,70 L 142,28 L 210,28" />
+          </svg>
+          <p class="muted-note" style="margin-top:8px;">201-bin phase-folded brightness</p>
+        </div>
+
+        <div class="bridge-arrow">&#8594;</div>
+
+        <div class="panel-accent" style="text-align:center;">
+          <div class="meta-item-label">Step 2 · Screening Engine</div>
+          <h3 style="font-size:clamp(20px, 1.65vw, 28px); color:var(--text-primary); margin:4px 0 10px;">ExoDetect</h3>
+          <div class="screenshot-frame" data-zoom="assets/page1_home.png" data-caption="ExoDetect Web Interface">
+            <img src="assets/page1_home.png" alt="ExoDetect Streamlit Home page preview" />
+          </div>
+        </div>
+
+        <div class="bridge-arrow">&#8594;</div>
+
+        <div class="panel" style="text-align:center;">
+          <div class="meta-item-label">Step 3 · Triage Output</div>
+          <h3 style="font-size:clamp(16px, 1.25vw, 20px); margin:6px 0 10px; color:var(--cyan-accent);">Candidate Prediction</h3>
+          <div style="padding:12px; background:#071022; border-radius:4px; border:1px solid rgba(56,189,248,0.3);">
+            <div style="font-size:clamp(16px, 1.2vw, 20px); font-weight:700; color:#f8fafc;">PC / Non-PC</div>
+            <div style="font-family:var(--font-mono); font-size:13px; color:#38bdf8; margin-top:4px;">Probability + Explanation</div>
+          </div>
+          <p class="muted-note" style="margin-top:8px;">Follow-up prioritization</p>
+        </div>
+      </div>
+
+      <div class="disclaimer-bar reveal d4">
+        <strong>Scientific Distinction:</strong> ExoDetect identifies <strong>Planet Candidates (PC)</strong> for follow-up vetting—it does not confirm exoplanets independently.
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 08: OUR DATA SOURCE ==================== -->
+  <section class="slide" data-slide-label="08 / 12" data-slide-name="Powered by NASA Kepler Observations">
+    <div class="stage">
+      <div class="kicker reveal d1">07 · Astronomical Dataset</div>
+      <h2 class="slide-title reveal d2">Powered by NASA Kepler Observations</h2>
+
+      <div class="pill-row reveal d2" style="margin-top:4px;">
+        <span class="pill"><strong>NASA Kepler Mission</strong></span>
+        <span class="pill">Catalog: <strong>Kepler DR24</strong></span>
+        <span class="pill">Usable Light Curves: <strong>15,737</strong> (9,865 stars)</span>
+      </div>
+
+      <div class="two-col reveal d3">
+        <div class="panel" style="padding:14px;">
+          <div style="aspect-ratio:16/10; overflow:hidden; border-radius:4px; border:1px solid var(--border-subtle); background:#040812;">
+            <img src="assets/nasa_kepler_k2_mission.jpg" alt="NASA Kepler spacecraft observing star fields along the Milky Way" style="width:100%; height:100%; object-fit:cover; display:block;" />
+          </div>
+          <p class="muted-note" style="margin-top:10px;">
+            Kepler stared at star fields, recorded brightness continuously over time, and produced light curves used as inputs for ExoDetect. <span style="color:#64748b;">(Image credit: NASA / Ames / JPL-Caltech)</span>
+          </p>
+        </div>
+
+        <div class="panel">
+          <div class="meta-item-label">Actual Repository Kepler Sample (KIC 8613535)</div>
+          <h3 style="font-size:clamp(15px, 1.2vw, 19px); margin-bottom:10px;">201-Point Observed Transit Curve</h3>
+          <svg id="keplerSampleSvg" viewBox="0 0 600 250" width="100%" role="img" aria-label="Real Kepler DR24 light curve plotted from repository sample">
+            <rect width="600" height="250" fill="#060e1e" rx="4" />
+            <line x1="48" y1="68" x2="582" y2="68" stroke="rgba(148,163,184,0.22)" stroke-dasharray="4 4" />
+            <rect x="255" y="16" width="112" height="196" fill="rgba(56,189,248,0.09)" />
+            <text x="311" y="34" text-anchor="middle" fill="#93c5fd" font-size="11.5" font-family="Consolas, monospace">Transit Window</text>
+            <line x1="48" y1="16" x2="48" y2="212" stroke="#64748b" stroke-width="1.2" />
+            <line x1="48" y1="212" x2="582" y2="212" stroke="#64748b" stroke-width="1.2" />
+            <text x="42" y="72" text-anchor="end" fill="#94a3b8" font-size="11" font-family="Consolas, monospace">0.0</text>
+            <text x="42" y="196" text-anchor="end" fill="#94a3b8" font-size="11" font-family="Consolas, monospace">-1.0</text>
+            <text x="315" y="236" text-anchor="middle" fill="#94a3b8" font-size="12">Phase-Folded Observation Index (0–200)</text>
+            <path id="keplerSamplePath" class="draw-line-fast" pathLength="1" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linejoin="round" d="" />
+          </svg>
+          <p class="muted-note" style="margin-top:8px;">
+            Real held-out sample <code style="color:var(--cyan-accent);">sample_inference_input.npy</code> fed directly into ExoDetect.
+          </p>
+        </div>
+      </div>
+
+      <div class="disclaimer-bar reveal d4">
+        ExoDetect is an independent university deep learning project built using public NASA Kepler data; it is <strong>not</strong> developed or endorsed by NASA.
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 09: HOW EXODETECT WORKS ==================== -->
+  <section class="slide" data-slide-label="09 / 12" data-slide-name="From Light Curves to Predictions">
+    <div class="stage">
+      <div class="kicker reveal d1">08 · End-to-End Pipeline</div>
+      <h2 class="slide-title reveal d2">From Light Curves to Predictions</h2>
+      <p class="lead reveal d2">
+        A clean five-stage pipeline transforms stellar brightness observations into transparent candidate scores.
+      </p>
+
+      <div class="workflow-grid">
+        <div class="wf-step">
+          <div class="wf-num">STAGE 01</div>
+          <svg viewBox="0 0 48 48" width="40" height="40" aria-hidden="true">
+            <rect x="4" y="6" width="40" height="36" rx="4" fill="#060e1e" stroke="#3b82f6" stroke-width="1.8" />
+            <path fill="none" stroke="#38bdf8" stroke-width="2" d="M 9,20 L 18,20 L 22,34 L 26,34 L 30,20 L 39,20" />
+          </svg>
+          <div class="wf-title">INPUT</div>
+          <div class="wf-desc">Astronomical light curve</div>
+        </div>
+
+        <div class="wf-step">
+          <div class="wf-num">STAGE 02</div>
+          <svg viewBox="0 0 48 48" width="40" height="40" aria-hidden="true">
+            <circle cx="22" cy="22" r="13" fill="none" stroke="#3b82f6" stroke-width="2" />
+            <line x1="31" y1="31" x2="42" y2="42" stroke="#38bdf8" stroke-width="2.4" stroke-linecap="round" />
+            <path fill="none" stroke="#38bdf8" stroke-width="1.6" d="M 13,22 L 19,22 L 22,28 L 25,22 L 31,22" />
+          </svg>
+          <div class="wf-title">ANALYSIS</div>
+          <div class="wf-desc">The trained model examines the signal</div>
+        </div>
+
+        <div class="wf-step">
+          <div class="wf-num">STAGE 03</div>
+          <svg viewBox="0 0 48 48" width="40" height="40" aria-hidden="true">
+            <rect x="6" y="8" width="16" height="14" rx="3" fill="rgba(56,189,248,0.2)" stroke="#38bdf8" stroke-width="1.6" />
+            <rect x="26" y="26" width="16" height="14" rx="3" fill="rgba(148,163,184,0.16)" stroke="#94a3b8" stroke-width="1.6" />
+            <line x1="22" y1="15" x2="34" y2="15" stroke="#64748b" stroke-width="1.6" />
+            <line x1="14" y1="22" x2="14" y2="33" stroke="#64748b" stroke-width="1.6" />
+            <line x1="14" y1="33" x2="26" y2="33" stroke="#64748b" stroke-width="1.6" />
+          </svg>
+          <div class="wf-title">CLASSIFICATION</div>
+          <div class="wf-desc">Identifies the signal category</div>
+        </div>
+
+        <div class="wf-step">
+          <div class="wf-num">STAGE 04</div>
+          <svg viewBox="0 0 48 48" width="40" height="40" aria-hidden="true">
+            <path d="M 8,32 A 16,16 0 0,1 40,32" fill="none" stroke="#3b82f6" stroke-width="3" />
+            <line x1="24" y1="32" x2="34" y2="18" stroke="#38bdf8" stroke-width="2.4" stroke-linecap="round" />
+            <circle cx="24" cy="32" r="3" fill="#f8fafc" />
+          </svg>
+          <div class="wf-title">PREDICTION</div>
+          <div class="wf-desc">Planet Candidate or Non-Planet Candidate</div>
+        </div>
+
+        <div class="wf-step">
+          <div class="wf-num">STAGE 05</div>
+          <svg viewBox="0 0 48 48" width="40" height="40" aria-hidden="true">
+            <rect x="8" y="24" width="7" height="16" rx="1.5" fill="#3b82f6" />
+            <rect x="20" y="12" width="7" height="28" rx="1.5" fill="#38bdf8" />
+            <rect x="32" y="18" width="7" height="22" rx="1.5" fill="#60a5fa" />
+          </svg>
+          <div class="wf-title">RESULTS</div>
+          <div class="wf-desc">Probability scores and visual information</div>
+        </div>
+      </div>
+
+      <div class="info-bar reveal d4" style="margin-top:clamp(18px, 2.4vh, 30px);">
+        <strong style="color:var(--cyan-accent);">Terminology:</strong> <strong>PC</strong> = Planet Candidate · <strong>Non-PC</strong> = Non-Planet Candidate (stellar mimics or noise). Outputs aid screening, never confirmation.
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 10: WHAT CAN EXODETECT DO? ==================== -->
+  <section class="slide" data-slide-label="10 / 12" data-slide-name="Explore. Predict. Understand.">
+    <div class="stage">
+      <div class="kicker reveal d1">09 · Interactive Web Application</div>
+      <h2 class="slide-title reveal d2">Explore. Predict. Understand.</h2>
+
+      <div class="three-col reveal d3">
+        <div class="feature-card">
+          <div class="feature-thumb" data-zoom="assets/page2_detection.png" data-caption="Detection Page — Light Curve Upload & Five-Model Inference">
+            <img src="assets/page2_detection.png" alt="ExoDetect Detection page showing input light curve and prediction" />
+          </div>
+          <h3>Detection</h3>
+          <ul class="clean-list">
+            <li>Analyze light curves</li>
+            <li>Upload CSV observations</li>
+            <li>Compare predictions across five models</li>
+          </ul>
+        </div>
+
+        <div class="feature-card">
+          <div class="feature-thumb" data-zoom="assets/shap_case_1.png" data-caption="SHAP Explainability — Phase-Position Attribution on Test Light Curve">
+            <img src="assets/shap_case_1.png" alt="SHAP feature attribution plot highlighting transit window influence" />
+          </div>
+          <h3>Explainability</h3>
+          <ul class="clean-list">
+            <li>Explore SHAP explanations</li>
+            <li>Inspect signal patterns</li>
+            <li>Understand model output</li>
+          </ul>
+        </div>
+
+        <div class="feature-card">
+          <div class="feature-thumb" data-zoom="assets/page3_analytics.png" data-caption="Analytics & Benchmarks Page — Test Results & Ablation Study">
+            <img src="assets/page3_analytics.png" alt="ExoDetect Analytics & Benchmarks page displaying test results table" />
+          </div>
+          <h3>Analytics</h3>
+          <ul class="clean-list">
+            <li>Compare model performance</li>
+            <li>Explore evaluation charts</li>
+            <li>Review ablation results</li>
+          </ul>
+        </div>
+      </div>
+
+      <p class="muted-note reveal d4" style="margin-top:10px; text-align:right;">
+        Tip: Click any screenshot above to zoom in for projector inspection (<kbd>Esc</kbd> closes zoom).
+      </p>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 11: PROJECT RESULTS ==================== -->
+  <section class="slide" data-slide-label="11 / 12" data-slide-name="Comparing Five Deep Learning Models">
+    <div class="stage">
+      <div class="kicker reveal d1">10 · Empirical Evaluation</div>
+      <h2 class="slide-title reveal d2">Comparing Five Deep Learning Models</h2>
+
+      <div class="two-col-wide-right reveal d3">
+        <div>
+          <div class="panel-accent" style="margin-bottom:14px;">
+            <div class="meta-item-label">Key Finding (Threshold = 0.50)</div>
+            <p style="font-size:clamp(14px, 1.15vw, 19px); color:var(--text-primary); line-height:1.45;">
+              The <strong style="color:var(--cyan-accent);">Proposed Residual SE-Attention CNN</strong> achieved the highest Planet Candidate recall (<strong>0.950</strong>) and strong Precision-Recall AUC (<strong>0.887</strong>), clearly outperforming recurrent models while the Week 1 1D CNN baseline retained slightly higher Macro-F1 (<strong>0.878</strong> vs. <strong>0.865</strong>).
+            </p>
+          </div>
+
+          <div class="screenshot-frame" data-zoom="assets/page3_analytics.png" data-caption="Analytics & Benchmarks — Full Held-Out Test Evaluation">
+            <img src="assets/page3_analytics.png" alt="Analytics and Benchmarks dashboard screenshot" style="max-height:190px; object-fit:cover; object-position:top;" />
+          </div>
+
+          <p class="muted-note" style="margin-top:10px;">
+            Results are based on the project's held-out test evaluation (<code style="color:var(--cyan-accent);">N = 2,358</code>, unseen stars).
+          </p>
+        </div>
+
+        <div class="panel">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+            <div style="font-size:clamp(14px, 1.1vw, 17px); font-weight:700;">Held-Out Test Metrics (Full 0.00–1.00 Scale)</div>
+            <div style="display:flex; gap:14px; font-size:12.5px; color:var(--text-secondary);">
+              <span><span style="display:inline-block;width:10px;height:10px;background:#38bdf8;border-radius:2px;margin-right:5px;"></span>PC Recall</span>
+              <span><span style="display:inline-block;width:10px;height:10px;background:#3b82f6;border-radius:2px;margin-right:5px;"></span>PR-AUC</span>
+              <span><span style="display:inline-block;width:10px;height:10px;background:#94a3b8;border-radius:2px;margin-right:5px;"></span>Macro-F1</span>
+            </div>
+          </div>
+
+          <svg id="resultsChartSvg" viewBox="0 0 700 350" width="100%" role="img" aria-label="Bar chart comparing PC Recall, PR-AUC, and Macro-F1 across 1D CNN, LSTM, GRU, BiLSTM, and Proposed Residual SE-Attention CNN">
+            <rect width="700" height="350" fill="#060e1e" rx="4" />
+            <!-- Horizontal gridlines 0.00 to 1.00 (plot y from 38 to 288, height = 250) -->
+            <g font-family="Consolas, monospace" font-size="11.5" fill="#94a3b8">
+              <line x1="60" y1="38"  x2="674" y2="38"  stroke="rgba(148,163,184,0.16)" />
+              <text x="52" y="42"  text-anchor="end">1.00</text>
+              <line x1="60" y1="88"  x2="674" y2="88"  stroke="rgba(148,163,184,0.12)" stroke-dasharray="4 4" />
+              <text x="52" y="92"  text-anchor="end">0.80</text>
+              <line x1="60" y1="138" x2="674" y2="138" stroke="rgba(148,163,184,0.12)" stroke-dasharray="4 4" />
+              <text x="52" y="142" text-anchor="end">0.60</text>
+              <line x1="60" y1="188" x2="674" y2="188" stroke="rgba(148,163,184,0.12)" stroke-dasharray="4 4" />
+              <text x="52" y="192" text-anchor="end">0.40</text>
+              <line x1="60" y1="238" x2="674" y2="238" stroke="rgba(148,163,184,0.12)" stroke-dasharray="4 4" />
+              <text x="52" y="242" text-anchor="end">0.20</text>
+              <line x1="60" y1="288" x2="674" y2="288" stroke="#64748b" stroke-width="1.4" />
+              <text x="52" y="292" text-anchor="end">0.00</text>
+            </g>
+
+            <!-- Highlight Zone for Proposed Model -->
+            <rect x="546" y="20" width="124" height="268" rx="4" fill="rgba(56,189,248,0.08)" stroke="rgba(56,189,248,0.45)" stroke-dasharray="4 3" />
+            <text x="608" y="34" text-anchor="middle" fill="#38bdf8" font-size="10.5" font-weight="700" font-family="Consolas, monospace">PROPOSED MODEL</text>
+
+            <!-- Bars container rendered deterministically in JS from verified CSV values -->
+            <g id="resultsBarsLayer"></g>
+          </svg>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 12: CONCLUSION ==================== -->
+  <section class="slide" data-slide-label="12 / 12" data-slide-name="Conclusion — Exploring the Universe Through Data">
+    <img class="bg-photo" src="assets/nasa_deep_field.jpg" alt="Hubble Deep Field backdrop (NASA/ESA)" style="opacity:0.26;" />
+    <div class="bg-vignette-full"></div>
+    <div class="stage" style="text-align:center; align-items:center;">
+      <div class="kicker reveal d1" style="justify-content:center;">11 · Summary</div>
+      <h2 class="slide-title reveal d2">Exploring the Universe Through Data</h2>
+      <p class="lead reveal d2" style="margin:0 auto 24px auto;">
+        ExoDetect demonstrates how deep learning can help analyze astronomical observations and identify potential exoplanet signals.
+      </p>
+
+      <div class="three-col reveal d3" style="width:100%; max-width:1080px; text-align:left; margin-top:8px;">
+        <div class="panel">
+          <div class="meta-item-label">01 · Observe</div>
+          <div style="font-size:clamp(15px, 1.25vw, 20px); font-weight:600; color:var(--text-primary);">Analyze stellar brightness patterns</div>
+        </div>
+        <div class="panel">
+          <div class="meta-item-label">02 · Screen</div>
+          <div style="font-size:clamp(15px, 1.25vw, 20px); font-weight:600; color:var(--text-primary);">Identify potential planet candidates</div>
+        </div>
+        <div class="panel">
+          <div class="meta-item-label">03 · Interpret</div>
+          <div style="font-size:clamp(15px, 1.25vw, 20px); font-weight:600; color:var(--text-primary);">Explore predictions through an interactive app</div>
+        </div>
+      </div>
+
+      <div class="reveal d4" style="margin-top:clamp(26px, 4vh, 48px);">
+        <div style="font-size:clamp(36px, 4vw, 60px); font-weight:700; letter-spacing:-0.02em; color:var(--text-primary);">Thank You</div>
+        <div style="font-size:clamp(20px, 1.8vw, 28px); color:var(--cyan-accent); margin-top:6px;">Questions?</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TRANSITION SCREEN: LIVE DEMONSTRATION ==================== -->
+  <section class="slide" data-slide-label="LIVE DEMO" data-slide-name="Live Application Demonstration" data-is-demo="true">
+    <div class="stage">
+      <div class="kicker reveal d1">Interactive Walkthrough</div>
+      <h2 class="hero-title reveal d2" style="font-size:clamp(38px, 4.2vw, 64px);">Let's Explore ExoDetect</h2>
+      <p class="lead reveal d2">Live Application Demonstration</p>
+
+      <div class="two-col reveal d3" style="margin-top:clamp(18px, 2.6vh, 32px);">
+        <div class="panel-accent">
+          <div class="meta-item-label">Demonstration Sequence</div>
+          <ul class="clean-list" style="margin-top:12px;">
+            <li><span>Open the interactive Streamlit application (<code style="color:var(--cyan-accent);">http://localhost:8501</code>).</span></li>
+            <li><span>Load or upload a 201-point Kepler light curve and compare five trained models.</span></li>
+            <li><span>Inspect candidate probability, Live DeepSHAP attribution, and benchmark charts.</span></li>
+          </ul>
+          <div class="info-bar" style="margin-top:18px;">
+            Ready to switch directly to the running ExoDetect web application.
+          </div>
+        </div>
+
+        <div class="demo-preview-stack">
+          <div class="screenshot-frame" data-zoom="assets/page1_home.png" data-caption="ExoDetect Home">
+            <img src="assets/page1_home.png" alt="ExoDetect Home page screenshot" />
+          </div>
+          <div class="screenshot-frame" data-zoom="assets/page2_detection.png" data-caption="ExoDetect Detection Page">
+            <img src="assets/page2_detection.png" alt="ExoDetect Detection page screenshot" />
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<!-- Subtle Bottom Chrome -->
+<div class="brand-hud">ExoDetect · AIC380</div>
+
+<nav class="nav-hud" aria-label="Slide Navigation Controls">
+  <button class="hud-btn" id="btnPrev" type="button" title="Previous Slide (Left Arrow)">&#8592;</button>
+  <button class="hud-btn slide-counter" id="btnOverview" type="button" title="Slide Overview (G)">01 / 12</button>
+  <button class="hud-btn" id="btnNext" type="button" title="Next Slide (Right Arrow / Space)">&#8594;</button>
+  <button class="hud-btn" id="btnReplay" type="button" title="Replay Slide Animation (R)">&#8635;</button>
+  <button class="hud-btn" id="btnHelp" type="button" title="Keyboard Controls (? or H)">?</button>
+  <button class="hud-btn" id="btnFullscreen" type="button" title="Toggle Fullscreen (F)">&#x26F6;</button>
+</nav>
+
+<div class="progress-track">
+  <div class="progress-fill" id="progressFill"></div>
+</div>
+
+<!-- Keyboard Help Overlay -->
+<div class="overlay" id="helpOverlay" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+  <div class="help-dialog">
+    <h3 id="helpTitle">Presenter Keyboard Controls</h3>
+    <div class="shortcut-row"><span>Next slide</span><span><kbd>&#8594;</kbd> or <kbd>Space</kbd></span></div>
+    <div class="shortcut-row"><span>Previous slide</span><span><kbd>&#8592;</kbd></span></div>
+    <div class="shortcut-row"><span>First / Last slide</span><span><kbd>Home</kbd> / <kbd>End</kbd></span></div>
+    <div class="shortcut-row"><span>Toggle fullscreen</span><span><kbd>F</kbd></span></div>
+    <div class="shortcut-row"><span>Replay current slide animations</span><span><kbd>R</kbd></span></div>
+    <div class="shortcut-row"><span>Slide overview grid</span><span><kbd>G</kbd></span></div>
+    <div class="shortcut-row"><span>Close overlay / Exit fullscreen</span><span><kbd>Esc</kbd></span></div>
+    <p class="muted-note" style="margin-top:14px;">Press <kbd>?</kbd>, <kbd>H</kbd>, or <kbd>Esc</kbd> to dismiss.</p>
+  </div>
+</div>
+
+<!-- Slide Overview Overlay -->
+<div class="overlay" id="overviewOverlay" role="dialog" aria-modal="true" aria-labelledby="overviewTitle">
+  <div class="overview-dialog">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <h3 id="overviewTitle">Slide Overview</h3>
+      <button class="hud-btn" id="btnCloseOverview" type="button">Close (Esc)</button>
+    </div>
+    <div class="overview-grid" id="overviewGrid"></div>
+  </div>
+</div>
+
+<!-- Lightbox Zoom Overlay -->
+<div class="overlay" id="lightboxOverlay" role="dialog" aria-modal="true">
+  <div style="text-align:center;">
+    <img class="lightbox-img" id="lightboxImg" src="" alt="" />
+    <div id="lightboxCaption" class="muted-note" style="margin-top:10px; color:#e2e8f0;"></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  const slides = Array.from(document.querySelectorAll(".slide"));
+  const btnPrev = document.getElementById("btnPrev");
+  const btnNext = document.getElementById("btnNext");
+  const btnOverview = document.getElementById("btnOverview");
+  const btnReplay = document.getElementById("btnReplay");
+  const btnHelp = document.getElementById("btnHelp");
+  const btnFullscreen = document.getElementById("btnFullscreen");
+  const progressFill = document.getElementById("progressFill");
+  const helpOverlay = document.getElementById("helpOverlay");
+  const overviewOverlay = document.getElementById("overviewOverlay");
+  const overviewGrid = document.getElementById("overviewGrid");
+  const btnCloseOverview = document.getElementById("btnCloseOverview");
+  const lightboxOverlay = document.getElementById("lightboxOverlay");
+  const lightboxImg = document.getElementById("lightboxImg");
+  const lightboxCaption = document.getElementById("lightboxCaption");
+
+  const TOTAL_CONTENT_SLIDES = 12;
+  let currentIdx = 0;
+
+  /* 1. Build Real Sample Kepler Light Curve (experiments/sample_inference_input.npy, N=201) */
+  const KEPLER_SAMPLE_201 = [
+    -0.2463,-0.2099,-0.1532,-0.0449,-0.0183,-0.0865,-0.138,0.0719,-0.0191,0.1338,
+    0.1338,0.0756,0.0881,-0.0914,-0.2236,0.1874,-0.0736,-0.0503,-0.0328,-0.0877,
+    0.0017,0.0283,-0.049,0.0632,-0.0166,-0.0183,0.0345,-0.0166,0.0607,-0.015,
+    -0.0158,0.0108,0.0108,0.0486,0.064,0.079,-0.037,0.1372,0.1534,0.1388,
+    0.0773,0.0761,-0.0012,-0.0012,-0.0121,0.1937,0.2677,0.1841,0.1983,0.1654,
+    0.0977,0.0366,0.1264,-0.081,-0.0607,-0.0245,-0.0831,-0.0083,0.0844,0.0707,
+    0.153,0.0486,-0.1945,-0.1498,-0.2706,-0.0669,0.0657,-0.0258,-0.0723,-0.0524,
+    -0.1249,-0.054,-0.1133,-0.143,-0.1392,-0.1195,0.0058,0.0104,0.2627,0.2627,
+    0.1908,0.2768,0.0819,0.0819,0.1405,0.1405,0.1139,-0.2095,-0.4036,-0.7024,
+    -0.7718,-0.9229,-0.9227,-0.9476,-0.9909,-1.0,-0.9946,-0.9171,-0.8562,-0.9283,
+    -0.9021,-0.9726,-0.9667,-0.8836,-0.8907,-0.8504,-0.8545,-0.8639,-0.8668,-0.9214,
+    -0.8807,-0.7461,-0.542,-0.3246,-0.1947,-0.0702,0.0549,0.133,0.1783,0.1442,
+    0.1671,0.2041,0.1658,0.1085,0.0536,0.069,0.0968,-0.0308,-0.1546,0.106,
+    0.116,0.116,0.229,0.106,0.2149,0.2007,0.1118,0.0806,-0.0424,0.0208,
+    -0.0091,-0.0091,0.1018,0.1018,0.0424,0.0245,0.0283,-0.0299,-0.0091,-0.1012,
+    -0.0823,-0.0216,-0.0216,-0.0017,0.0831,0.0831,0.0461,0.0461,0.0328,0.0183,
+    0.0761,0.0457,-0.1197,-0.0856,-0.0694,0.0091,0.1342,0.0856,-0.0008,-0.0723,
+    -0.1386,-0.0827,-0.0449,0.0,0.0677,0.081,0.0748,0.1114,0.1505,0.1114,
+    0.0632,-0.0287,-0.0831,-0.0831,-0.0075,-0.0042,0.0507,0.1214,-0.0312,-0.0881,
+    -0.0991,-0.0991,0.0071,0.148,0.1367,0.1214,0.0885,0.0353,0.0112,0.0798,0.0112
+  ];
+
+  function populateKeplerSamplePath() {
+    const pathEl = document.getElementById("keplerSamplePath");
+    if (!pathEl) return;
+    const x0 = 54, x1 = 576;
+    const yZero = 68, yMin = 192;
+    const pts = KEPLER_SAMPLE_201.map((val, idx) => {
+      const x = x0 + (idx / 200) * (x1 - x0);
+      const y = yZero - val * (yMin - yZero);
+      return `${idx === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`;
+    });
+    pathEl.setAttribute("d", pts.join(" "));
+  }
+
+  /* 2. Build Slide 11 Held-Out Test Comparison SVG (exact experiments/lab4_test_results.csv metrics) */
+  const HELD_OUT_TEST_MODELS = [
+    { name: "1D CNN",     pcRecall: 0.9278, prAuc: 0.8910,  macroF1: 0.8780, isProposed: false },
+    { name: "LSTM",       pcRecall: 0.9259, prAuc: 0.5899,  macroF1: 0.7645, isProposed: false },
+    { name: "GRU",        pcRecall: 0.9056, prAuc: 0.46135, macroF1: 0.7193, isProposed: false },
+    { name: "BiLSTM",     pcRecall: 0.9111, prAuc: 0.6715,  macroF1: 0.7812, isProposed: false },
+    { name: "Proposed",   pcRecall: 0.9500, prAuc: 0.8872,  macroF1: 0.8648, isProposed: true  }
+  ];
+
+  function populateResultsChart() {
+    const layer = document.getElementById("resultsBarsLayer");
+    if (!layer) return;
+    const svgNS = "http://www.w3.org/2000/svg";
+    const plotBottom = 288;
+    const plotHeight = 250;
+    const groupCenters = [122, 240, 358, 476, 608];
+    const barW = 24;
+    const gap = 5;
+    const colors = ["#38bdf8", "#3b82f6", "#94a3b8"];
+
+    HELD_OUT_TEST_MODELS.forEach((m, gi) => {
+      const cx = groupCenters[gi];
+      const vals = [m.pcRecall, m.prAuc, m.macroF1];
+      const totalW = barW * 3 + gap * 2;
+      const startX = cx - totalW / 2;
+
+      vals.forEach((v, bi) => {
+        const x = startX + bi * (barW + gap);
+        const h = v * plotHeight;
+        const y = plotBottom - h;
+
+        const rect = document.createElementNS(svgNS, "rect");
+        rect.setAttribute("x", x.toFixed(1));
+        rect.setAttribute("y", y.toFixed(1));
+        rect.setAttribute("width", String(barW));
+        rect.setAttribute("height", h.toFixed(1));
+        rect.setAttribute("rx", "2");
+        rect.setAttribute("fill", colors[bi]);
+        rect.setAttribute("class", "bar-grow");
+        rect.style.transformBox = "fill-box";
+        rect.style.transformOrigin = "bottom center";
+        layer.appendChild(rect);
+
+        const lbl = document.createElementNS(svgNS, "text");
+        lbl.setAttribute("x", (x + barW / 2).toFixed(1));
+        lbl.setAttribute("y", (y - 5).toFixed(1));
+        lbl.setAttribute("text-anchor", "middle");
+        lbl.setAttribute("fill", m.isProposed && bi === 0 ? "#38bdf8" : "#cbd5e1");
+        lbl.setAttribute("font-size", "10");
+        lbl.setAttribute("font-family", "Consolas, monospace");
+        lbl.textContent = v.toFixed(3);
+        layer.appendChild(lbl);
+      });
+
+      const modelText = document.createElementNS(svgNS, "text");
+      modelText.setAttribute("x", String(cx));
+      modelText.setAttribute("y", "312");
+      modelText.setAttribute("text-anchor", "middle");
+      modelText.setAttribute("fill", m.isProposed ? "#38bdf8" : "#f8fafc");
+      modelText.setAttribute("font-size", "13");
+      modelText.setAttribute("font-weight", m.isProposed ? "700" : "600");
+      modelText.textContent = m.name;
+      layer.appendChild(modelText);
+
+      if (m.isProposed) {
+        const subText = document.createElementNS(svgNS, "text");
+        subText.setAttribute("x", String(cx));
+        subText.setAttribute("y", "329");
+        subText.setAttribute("text-anchor", "middle");
+        subText.setAttribute("fill", "#94a3b8");
+        subText.setAttribute("font-size", "10.5");
+        subText.textContent = "Res-SE CNN";
+        layer.appendChild(subText);
+      }
+    });
+  }
+
+  /* 3. Slide 04 Smooth Transit Animation (Active Only) */
+  let transitRaf = null;
+  let transitAngle = 0.62;
+  let lastFrameTs = null;
+  const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function renderTransitFrame(angle) {
+    const pFront = document.getElementById("planetFront");
+    const pBack = document.getElementById("planetBack");
+    const pLbl = document.getElementById("planetLabel");
+    const bar = document.getElementById("brightnessBar");
+    const pct = document.getElementById("brightnessPct");
+    if (!pFront || !pBack || !bar || !pct) return;
+
+    const cx = 270, cy = 195, rx = 165, ry = 52;
+    const x = cx + rx * Math.cos(angle);
+    const y = cy + ry * Math.sin(angle);
+    const isFront = Math.sin(angle) >= 0;
+
+    if (isFront) {
+      pFront.setAttribute("cx", x.toFixed(1));
+      pFront.setAttribute("cy", y.toFixed(1));
+      pFront.setAttribute("visibility", "visible");
+      pBack.setAttribute("visibility", "hidden");
+    } else {
+      pBack.setAttribute("cx", x.toFixed(1));
+      pBack.setAttribute("cy", y.toFixed(1));
+      pBack.setAttribute("visibility", "visible");
+      pFront.setAttribute("visibility", "hidden");
+    }
+
+    if (pLbl) {
+      pLbl.setAttribute("x", x.toFixed(1));
+      pLbl.setAttribute("y", (y + 32).toFixed(1));
+    }
+
+    const starR = 78;
+    const planetR = 16;
+    const dx = Math.abs(x - cx);
+    let dipFraction = 0;
+    if (isFront && dx < starR + planetR) {
+      const overlap = Math.min(1, Math.max(0, (starR + planetR - dx) / (planetR * 2)));
+      dipFraction = overlap;
+    }
+
+    const brightness = 100 - dipFraction * 1.4;
+    const barWidth = 406 * (1 - dipFraction * 0.24);
+    bar.setAttribute("width", barWidth.toFixed(1));
+    bar.setAttribute("fill", dipFraction > 0.12 ? "#f59e0b" : "#38bdf8");
+    pct.setAttribute("fill", dipFraction > 0.12 ? "#f59e0b" : "#38bdf8");
+    pct.textContent = dipFraction > 0.12
+      ? `${brightness.toFixed(1)}% · Transit Dip`
+      : "100.0% · Baseline";
+  }
+
+  function stepTransit(ts) {
+    if (lastFrameTs === null) lastFrameTs = ts;
+    const dt = Math.min(0.05, (ts - lastFrameTs) / 1000);
+    lastFrameTs = ts;
+    transitAngle = (transitAngle + dt * 0.85) % (Math.PI * 2);
+    renderTransitFrame(transitAngle);
+    transitRaf = requestAnimationFrame(stepTransit);
+  }
+
+  function startTransitAnimation(resetAngle) {
+    stopTransitAnimation();
+    if (resetAngle) transitAngle = 0.42;
+    if (prefersReducedMotion) {
+      renderTransitFrame(Math.PI / 2);
+      return;
+    }
+    lastFrameTs = null;
+    transitRaf = requestAnimationFrame(stepTransit);
+  }
+
+  function stopTransitAnimation() {
+    if (transitRaf !== null) {
+      cancelAnimationFrame(transitRaf);
+      transitRaf = null;
+    }
+  }
+
+  /* 4. Slide Navigation & Replay Logic */
+  function updateChrome() {
+    const active = slides[currentIdx];
+    btnPrev.disabled = currentIdx === 0;
+    btnNext.disabled = currentIdx === slides.length - 1;
+    btnOverview.textContent = active.dataset.slideLabel || `${String(currentIdx + 1).padStart(2, "0")} / ${TOTAL_CONTENT_SLIDES}`;
+
+    const contentPos = Math.min(currentIdx, TOTAL_CONTENT_SLIDES - 1);
+    const pct = active.dataset.isDemo === "true"
+      ? 100
+      : ((contentPos + 1) / TOTAL_CONTENT_SLIDES) * 100;
+    progressFill.style.width = `${pct}%`;
+
+    overviewGrid.querySelectorAll(".overview-item").forEach((btn, i) => {
+      btn.classList.toggle("is-current", i === currentIdx);
+    });
+  }
+
+  let navRaf = null;
+
+  function goToSlide(targetIdx) {
+    const clamped = Math.max(0, Math.min(slides.length - 1, targetIdx));
+    if (clamped === currentIdx) return;
+
+    if (navRaf !== null) {
+      cancelAnimationFrame(navRaf);
+      navRaf = null;
+    }
+
+    const dir = clamped > currentIdx ? 1 : -1;
+    const prevIdx = currentIdx;
+    currentIdx = clamped;
+
+    slides.forEach((s, idx) => {
+      if (idx === clamped) {
+        s.classList.remove("is-exiting-left", "is-exiting-right");
+      } else if (idx === prevIdx) {
+        s.classList.remove("is-active", "is-exiting-left", "is-exiting-right");
+        s.classList.add(dir > 0 ? "is-exiting-left" : "is-exiting-right");
+      } else {
+        s.classList.remove("is-active", "is-exiting-left", "is-exiting-right");
+      }
+    });
+
+    const nextSlide = slides[clamped];
+    navRaf = requestAnimationFrame(() => {
+      navRaf = null;
+      if (currentIdx === clamped) {
+        nextSlide.classList.add("is-active");
+      }
+    });
+
+    if (currentIdx === 3) {
+      startTransitAnimation(true);
+    } else {
+      stopTransitAnimation();
+    }
+
+    updateChrome();
+  }
+
+  function replayCurrentAnimations() {
+    const slide = slides[currentIdx];
+    slide.classList.remove("is-active");
+    void slide.offsetWidth;
+    slide.classList.add("is-active");
+    if (currentIdx === 3) {
+      startTransitAnimation(true);
+    }
+  }
+
+  /* 5. Overview Grid & Modals */
+  function buildOverview() {
+    overviewGrid.innerHTML = "";
+    slides.forEach((s, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "overview-item";
+      btn.innerHTML =
+        `<div class="overview-idx">${s.dataset.slideLabel}</div>` +
+        `<div class="overview-title">${s.dataset.slideName || ""}</div>`;
+      btn.addEventListener("click", () => {
+        overviewOverlay.classList.remove("is-open");
+        goToSlide(idx);
+      });
+      overviewGrid.appendChild(btn);
+    });
+  }
+
+  function toggleOverlay(overlay, forceState) {
+    const next = typeof forceState === "boolean" ? forceState : !overlay.classList.contains("is-open");
+    [helpOverlay, overviewOverlay, lightboxOverlay].forEach((ov) => {
+      if (ov !== overlay) ov.classList.remove("is-open");
+    });
+    overlay.classList.toggle("is-open", next);
+  }
+
+  function toggleFullscreen() {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    } else {
+      document.exitFullscreen().catch(() => {});
+    }
+  }
+
+  /* 6. Event Bindings */
+  btnPrev.addEventListener("click", () => goToSlide(currentIdx - 1));
+  btnNext.addEventListener("click", () => goToSlide(currentIdx + 1));
+  btnReplay.addEventListener("click", replayCurrentAnimations);
+  btnHelp.addEventListener("click", () => toggleOverlay(helpOverlay));
+  btnOverview.addEventListener("click", () => toggleOverlay(overviewOverlay));
+  btnCloseOverview.addEventListener("click", () => toggleOverlay(overviewOverlay, false));
+  btnFullscreen.addEventListener("click", toggleFullscreen);
+
+  document.querySelectorAll("[data-zoom]").forEach((el) => {
+    el.addEventListener("click", () => {
+      lightboxImg.src = el.getAttribute("data-zoom");
+      lightboxImg.alt = el.getAttribute("data-caption") || "";
+      lightboxCaption.textContent = el.getAttribute("data-caption") || "";
+      toggleOverlay(lightboxOverlay, true);
+    });
+  });
+
+  [helpOverlay, overviewOverlay, lightboxOverlay].forEach((ov) => {
+    ov.addEventListener("click", (e) => {
+      if (e.target === ov || ov === lightboxOverlay) {
+        ov.classList.remove("is-open");
+      }
+    });
+  });
+
+  document.addEventListener("keydown", (e) => {
+    const key = e.key;
+    const anyModal = helpOverlay.classList.contains("is-open") ||
+      overviewOverlay.classList.contains("is-open") ||
+      lightboxOverlay.classList.contains("is-open");
+
+    if (key === "Escape") {
+      if (anyModal) {
+        helpOverlay.classList.remove("is-open");
+        overviewOverlay.classList.remove("is-open");
+        lightboxOverlay.classList.remove("is-open");
+        e.preventDefault();
+      }
+      return;
+    }
+
+    if (key === "?" || key.toLowerCase() === "h") {
+      e.preventDefault();
+      toggleOverlay(helpOverlay);
+      return;
+    }
+    if (key.toLowerCase() === "g") {
+      e.preventDefault();
+      toggleOverlay(overviewOverlay);
+      return;
+    }
+
+    if (anyModal) return;
+
+    if (key === "ArrowRight" || key === " " || key === "PageDown") {
+      e.preventDefault();
+      goToSlide(currentIdx + 1);
+    } else if (key === "ArrowLeft" || key === "PageUp") {
+      e.preventDefault();
+      goToSlide(currentIdx - 1);
+    } else if (key === "Home") {
+      e.preventDefault();
+      goToSlide(0);
+    } else if (key === "End") {
+      e.preventDefault();
+      goToSlide(slides.length - 1);
+    } else if (key.toLowerCase() === "f") {
+      e.preventDefault();
+      toggleFullscreen();
+    } else if (key.toLowerCase() === "r") {
+      e.preventDefault();
+      replayCurrentAnimations();
+    }
+  });
+
+  /* 7. Init */
+  populateKeplerSamplePath();
+  populateResultsChart();
+  buildOverview();
+  updateChrome();
+})();
+</script>
+</body>
+</html>
