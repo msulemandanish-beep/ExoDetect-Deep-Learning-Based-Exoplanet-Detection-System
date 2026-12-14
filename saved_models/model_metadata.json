@@ -1,0 +1,26 @@
+{
+  "model_name": "ExoDetect Residual SE-Attention 1D CNN",
+  "checkpoint_path": "saved_models/exodetect_cnn.keras",
+  "checkpoint_sha256": "3ad4c6dcda4ba63e3173defcacf76cbdf8115705cc94f45e75d8c8017e66600d",
+  "input_shape": [201, 1],
+  "output_shape": [1],
+  "total_params": 36825,
+  "trainable_params": 36249,
+  "non_trainable_params": 576,
+  "decision_threshold": 0.5,
+  "calibration_status": "uncalibrated_raw_sigmoid_score",
+  "preprocessing": {
+    "use_secondary_scaler": false,
+    "normalization": "per_curve_median_zero_min_minus_one",
+    "center_transit_window_bins": [80, 120]
+  },
+  "class_labels": {
+    "1": "Possible Planet Signal",
+    "0": "Other Signal"
+  },
+  "scientific_attribution": {
+    "training_data_source": "NASA Kepler Q1-Q17 DR24 TCE / AstroNet local_view light curves",
+    "reference": "Shallue & Vanderburg (2018), The Astronomical Journal, 155(2), 94",
+    "affiliation_disclaimer": "Independent scientific software; not affiliated with or endorsed by NASA."
+  }
+}

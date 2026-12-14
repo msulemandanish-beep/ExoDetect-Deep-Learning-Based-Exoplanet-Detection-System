@@ -1,182 +1,23 @@
-project:
+app:
   name: ExoDetect
-  course: AIC380 - Artificial Neural Networks & Deep Learning
-  phase: week1-lab3
-  version: v1.0-lab3
-  seed: 42
+  tagline: Exoplanet Transit Signal Screening
+  checkpoint_path: saved_models/exodetect_cnn.keras
+  metadata_path: saved_models/model_metadata.json
+  sample_curve_path: assets/sample_light_curve.npy
+  shap_background_path: assets/shap_background.npy
 
-data:
-  raw_dir: data/raw
-  processed_dir: data/processed
-  input_length: 201
-  num_channels: 1
-  view_feature: local_view
-  label_feature: av_training_set
-  group_feature: kepid
-  allowed_labels:
-    - PC
-    - AFP
-    - NTP
-  class_map:
-    PC: 1
-    AFP: 0
-    NTP: 0
-  split_ratios:
-    train: 0.70
-    val: 0.15
-    test: 0.15
+input:
+  length: 201
+  channels: 1
   use_secondary_scaler: false
+  normalization_rule: per_curve_median_zero_min_minus_one
 
-training:
+inference:
   batch_size: 32
-  max_epochs: 50
-  learning_rate: 0.001
-  clipnorm: 1.0
-  optimizer: adam
-  loss: binary_crossentropy
-  early_stopping_patience: 7
-  early_stopping_monitor: val_loss
-  class_weight: balanced
-  prediction_threshold: 0.5
-  latency_warmup_runs: 10
-  latency_benchmark_runs: 100
-
-models:
-  cnn:
-    conv_filters: [32, 64]
-    kernel_size: 5
-    pool_size: 2
-    dense_units: 32
-    dropout: 0.3
-  lstm:
-    units: 32
-    dense_units: 16
-    dropout: 0.3
-  gru:
-    units: 32
-    dense_units: 16
-    dropout: 0.3
-  bilstm:
-    units: 32
-    dense_units: 16
-    dropout: 0.3
-
-outputs:
-  preprocessors_dir: saved_models/preprocessors
-  baselines_dir: saved_models/baselines
-  weights_manifest: saved_models/weights_manifest.json
-  experiments_dir: experiments
-  plots_dir: experiments/plots
-  metrics_table: experiments/lab3_baselines_table.csv
-  reports_dir: reports
-  proposed_dir: saved_models/proposed
-  ablations_dir: saved_models/ablations
-  explainability_dir: experiments/explainability
-  figures_dir: reports/figures
-  error_cases_dir: reports/figures/error_cases
-  proposed_history_csv: experiments/lab4_proposed_history.csv
-  ablation_results_csv: experiments/lab4_ablation_results.csv
-  ablation_histories_dir: experiments/ablation_histories
-  ablation_table: experiments/lab4_ablation_results.csv
-  test_results_csv: experiments/lab4_test_results.csv
-  test_results_json: experiments/lab4_test_results.json
-  failure_cases_dir: experiments/failure_cases
-  failure_cases_csv: experiments/lab4_failure_cases.csv
-  shap_dir: experiments/shap
-  shap_plots_dir: experiments/shap/plots
-  shap_case_results_csv: experiments/shap/shap_case_results.csv
-  shap_case_results_json: experiments/shap/shap_case_results.json
-  shap_summary_json: experiments/shap/shap_summary.json
-  master_comparison_table: experiments/lab4_master_comparison.csv
+  decision_threshold: 0.5
+  borderline_margin: 0.10
+  warmup: true
 
 explainability:
   method: DeepExplainer
-  background_size: 50
-  background_seed: 42
-  background_strategy: stratified_train_only
   additivity_tolerance: 0.001
-
-proposed_model:
-  name: exodetect_res_se_cnn
-  display_name: Residual SE-Attention CNN
-  stem_filters: 32
-  stem_kernel_size: 5
-  block_filters: [32, 64]
-  block_kernel_sizes: [5, 3]
-  pool_size: 2
-  se_ratio: 4
-  dense_units: 32
-  dropout: 0.3
-  use_residual: true
-  use_se: true
-
-focal_loss:
-  gamma: 2.0
-  # Complement of training-set PC prevalence (1 - 2523/11021 = 0.7711), rounded to 0.75
-  alpha: 0.75
-  from_logits: false
-  use_class_weights: false
-
-proposed_training:
-  batch_size: 32
-  max_epochs: 50
-  learning_rate: 0.001
-  clipnorm: 1.0
-  optimizer: adam
-  loss: binary_focal_loss
-  early_stopping_patience: 7
-  early_stopping_monitor: val_loss
-  use_class_weights: false
-  prediction_threshold: 0.5
-
-ablation:
-  use_class_weights: false
-  variants:
-    full_res_se_focal:
-      label: Variant A — Full Proposed
-      short_label: A (Full+Focal)
-      removed_component: None (Residual + SE + BinaryFocalLoss)
-      use_residual: true
-      use_se: true
-      use_focal_loss: true
-      checkpoint_name: full_res_se_focal.keras
-    no_se_focal:
-      label: Variant B — Without SE
-      short_label: B (w/o SE)
-      removed_component: Squeeze-and-Excitation Attention
-      use_residual: true
-      use_se: false
-      use_focal_loss: true
-      checkpoint_name: no_se_focal.keras
-    no_residual_focal:
-      label: Variant C — Without Residual
-      short_label: C (w/o Residual)
-      removed_component: Residual Skip Connections
-      use_residual: false
-      use_se: true
-      use_focal_loss: true
-      checkpoint_name: no_residual_focal.keras
-    full_res_se_bce:
-      label: Variant D — BCE Loss
-      short_label: D (w/ BCE)
-      removed_component: BinaryFocalLoss (Unweighted BinaryCrossentropy)
-      use_residual: true
-      use_se: true
-      use_focal_loss: false
-      checkpoint_name: full_res_se_bce.keras
-
-dataset_source:
-  name: NASA Kepler DR24 TCE / Google AstroNet Precomputed TFRecords
-  gdrive_folder_url: https://drive.google.com/drive/folders/1Gw-o7sgWC1Y_mlaehN85qH5XC161EHSE
-  astronet_docs_url: https://github.com/google-research/exoplanet-ml/blob/master/exoplanet-ml/astronet/README.md
-  shards:
-    train-00000-of-00008: 144fP1v-mlA0I4H2yKnUZK5st_TmeJESY
-    train-00001-of-00008: 1ubp6I9C951uggPw2qzTNfxXWqjByvM5v
-    train-00002-of-00008: 1q4MAH3GdsA8ZhxHDG_je3jJgvBT5bJ0Q
-    train-00003-of-00008: 15TpHABm8R8iHz5f09LdltvVs65YipgZ6
-    train-00004-of-00008: 1QO98ztq1EntyC8wu0VMrIb8ZSJXBNoqm
-    train-00005-of-00008: 1-KHqAwSTq0t0_LEQY-B6QJYyBJ6IG7a_
-    train-00006-of-00008: 1KoKCn3_2QKhc5I7gOBt7wKi1kf7fh4nm
-    train-00007-of-00008: 1kIbmzQlDur5On8lZcvYcRQp4_6MrqJi_
-    val-00000-of-00001: 1yGrs883G2U-IkXUrM7pxXwgWl3Z2AQFg
-    test-00000-of-00001: 12oREWaNDtkFrBd9qteCCkb8MfxCFRsL1

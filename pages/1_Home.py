@@ -1,24 +1,19 @@
-"""Page 1 — Home landing overview for ExoDetect."""
+"""Home landing page introducing ExoDetect and guiding users into light-curve screening."""
 
 from __future__ import annotations
-
-from pathlib import Path
 
 import matplotlib.pyplot as plt
 import streamlit as st
 
 from components.charts import plot_light_curve_chart
-from components.metrics import render_kpi_strip, render_pipeline_workflow, render_section_card
-from components.sidebar import apply_exodetect_theme, render_page_header, render_sidebar
-from services.input_validator import load_sample_input
-from services.model_loader import discover_models
-from services.results_service import load_dataset_statistics, load_weights_manifest
-
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-
-
-def _page_exists(rel_path: str) -> bool:
-    return (PROJECT_ROOT / rel_path).is_file()
+from components.theme import (
+    apply_exodetect_theme,
+    render_info_card,
+    render_kpi_strip,
+    render_page_header,
+    render_sidebar,
+)
+from services.input_validator import InputValidationError, load_sample_input
 
 
 def main() -> None:
@@ -27,169 +22,91 @@ def main() -> None:
 
     render_page_header(
         title="ExoDetect",
-        subtitle="Deep Learning-Based Exoplanet Detection System Using NASA Kepler Light Curves",
+        subtitle="Automated Screening for Potential Exoplanet Transit Signals",
     )
 
-    # Load verified repository metadata read-only
-    ds = load_dataset_statistics()
-    audit = ds.get("audit", {})
-    splits = ds.get("splits", {})
-    manifest = load_weights_manifest()
-    models = discover_models()
-    proposed_meta = manifest.get("proposed", {})
-    baseline_count = len(manifest.get("baselines", {}))
-    ready_count = sum(1 for m in models if m.get("available"))
-
-    # Hero Section
     hero_left, hero_right = st.columns([1.15, 1.0], gap="large")
     with hero_left:
-        st.subheader("Automated Candidate Screening on Phase-Folded Transit Light Curves")
+        st.subheader("Screen Stellar Light Curves for Transit-Like Dips")
         st.write(
-            "ExoDetect analyzes 201-point phase-folded local brightness sequences from the NASA Kepler "
-            "Q1-Q17 DR24 Threshold Crossing Event (TCE) catalog to distinguish likely **Planet Candidates "
-            "(PC)** from **Astrophysical False Positives (AFP)** and **Non-Transiting Phenomena (NTP)**."
+            "When a distant planet passes in front of its host star from our perspective, it causes a slight, "
+            "temporary dip in observed starlight. ExoDetect examines normalized 201-point brightness sequences "
+            "to flag signals that resemble planetary transit candidates for closer scientific inspection."
         )
         st.info(
-            "**Scientific Screening Notice:** A Planet Candidate prediction (`PC`, probability >= 0.50) "
-            "prioritizes a signal for follow-up vetting and **does not** independently confirm an exoplanet."
+            "**Scientific Screening Notice:** ExoDetect prioritizes candidate signals (`Possible Planet Signal` vs. "
+            "`Other Signal`). It does **not** confirm the discovery of a physical exoplanet."
         )
 
-        det_ready = _page_exists("pages/2_Exoplanet_Detection.py")
-        if st.button("Open Exoplanet Detection", type="primary", width="stretch"):
-            if det_ready:
-                st.switch_page("pages/2_Exoplanet_Detection.py")
-            else:
-                st.info(
-                    "The interactive Exoplanet Detection page (`pages/2_Exoplanet_Detection.py`) "
-                    "will be enabled in Stage 3. Service validation and inference checks are ready."
-                )
+        if st.button("Analyze a Light Curve", type="primary", width="stretch"):
+            st.switch_page("pages/2_Analyze_Light_Curve.py")
 
     with hero_right:
-        sample = load_sample_input()
-        fig = plot_light_curve_chart(
-            sample["curve"],
-            title="Real Kepler DR24 Sample Local Light Curve (Archived Inference Sample)",
-            highlight_center_window=True,
-        )
-        st.pyplot(fig, width="stretch")
-        plt.close(fig)
-        st.caption(
-            f"Source: `{sample['source']}` (`{sample['curve'].shape[0]}` bins, "
-            f"median={sample['stats']['median_flux']:.1f}, min={sample['stats']['min_flux']:.1f})."
-        )
+        try:
+            sample = load_sample_input()
+            fig = plot_light_curve_chart(
+                sample["curve"],
+                title="Example Normalized Transit Light Curve (201 Points)",
+                highlight_center_window=True,
+            )
+            st.pyplot(fig, width="stretch")
+            plt.close(fig)
+            st.caption(
+                "Centered brightness dip typical of a phase-folded transit event (baseline near 0.0, minimum at -1.0)."
+            )
+        except InputValidationError as exc:
+            st.warning(str(exc))
 
     st.divider()
 
-    # Project Overview (4 structured cards)
-    st.subheader("Project Overview: Astronomical Context & Deep Learning")
-    c1, c2 = st.columns(2, gap="medium")
+    st.subheader("How It Works")
+    c1, c2, c3 = st.columns(3, gap="medium")
     with c1:
-        render_section_card(
-            "What Is an Exoplanet?",
-            "An exoplanet is a planet orbiting a star outside our Solar System. Because distant exoplanets "
-            "are faint next to bright host stars, space telescopes detect most candidates indirectly by "
-            "monitoring periodic dips in stellar light rather than direct imaging.",
-        )
-        render_section_card(
-            "How Does a Transit Affect Stellar Brightness?",
-            "During a transit, the orbiting planet blocks a tiny fraction of the star's disk, creating a "
-            "characteristic U-shaped drop in normalized flux centered around zero phase. Eclipsing binary "
-            "stars (`AFP`) and stellar noise (`NTP`) produce competing brightness dips that confound screening.",
+        render_info_card(
+            "1. Provide Your Data",
+            "Load the built-in example light curve immediately or upload your own CSV file containing "
+            "201 pre-normalized brightness observations.",
         )
     with c2:
-        render_section_card(
-            "What Is a Transit?",
-            "A planetary transit occurs when a planet passes directly between its host star and the space "
-            "observatory along our line of sight. Repeating transits at consistent orbital periods produce "
-            "Threshold Crossing Events (TCEs) recorded by NASA's Kepler pipeline.",
+        render_info_card(
+            "2. Check & Analyze",
+            "ExoDetect verifies file format, length, finite numbers, and brightness scale automatically "
+            "before evaluating the curve with its trained convolutional screening model.",
         )
-        render_section_card(
-            "How Deep Learning Helps Screen Signals",
-            "One-dimensional convolutional and recurrent networks learn morphological features across the "
-            "201-bin transit ingress, bottom flatness, and flanking baselines directly from AstroNet "
-            "phase-folded curves, outputting continuous candidate triage scores `P(PC | x)`.",
+    with c3:
+        render_info_card(
+            "3. Understand the Result",
+            "Review a clear plain-language verdict, raw model similarity score, curve summary metrics, "
+            "and an optional region-by-region signal explanation.",
         )
 
     st.divider()
 
-    # Factual Project Highlights
-    st.subheader("Verified Project Highlights")
-    total_records = int(audit.get("total_usable_records", 0))
-    unique_stars = int(audit.get("unique_kepids_total", 0))
-    train_n = int(splits.get("train", {}).get("count", 0))
-    val_n = int(splits.get("val", {}).get("count", 0))
-    test_n = int(splits.get("test", {}).get("count", 0))
-    proposed_params = int(proposed_meta.get("total_params", 36825))
-
+    st.subheader("Input Requirements & Capabilities")
     render_kpi_strip(
         [
             {
-                "label": "Dataset Source",
-                "value": "Kepler DR24",
-                "caption": "AstroNet local_view TFRecords",
+                "label": "Supported File",
+                "value": "CSV (.csv)",
+                "caption": "1 row x 201 cols or 201 rows x 1 col",
             },
             {
-                "label": "Total Records",
-                "value": f"{total_records:,}",
-                "caption": f"{unique_stars:,} unique kepid stars",
+                "label": "Brightness Scale",
+                "value": "Normalized",
+                "caption": "Median near 0.0, dip near -1.0",
             },
             {
-                "label": "Locked Partitions",
-                "value": f"{train_n:,} / {val_n:,} / {test_n:,}",
-                "caption": "Train / Val / Test (0 kepid overlap)",
+                "label": "Built-In Sample",
+                "value": "Included",
+                "caption": "Try screening with one click",
             },
             {
-                "label": "Input & Labels",
-                "value": "(201, 1)",
-                "caption": "Binary: PC (1) vs Non-PC (0)",
-            },
-            {
-                "label": "Baseline Models",
-                "value": str(baseline_count),
-                "caption": "1D CNN, LSTM, GRU, BiLSTM",
-            },
-            {
-                "label": "Proposed Model",
-                "value": f"{proposed_params:,} params",
-                "caption": f"Residual SE-CNN ({ready_count}/5 ready)",
+                "label": "Result Scope",
+                "value": "Screening Only",
+                "caption": "Candidate triage, not confirmation",
             },
         ]
     )
-
-    st.divider()
-
-    # End-to-End System Workflow
-    st.subheader("System Workflow")
-    render_pipeline_workflow(
-        [
-            "NASA Kepler Dataset",
-            "Data Verification",
-            "Preprocessing",
-            "Model Training",
-            "Evaluation",
-            "Explainability",
-            "Prediction",
-        ]
-    )
-
-    # Call to Action
-    st.subheader("Navigate ExoDetect")
-    cta1, cta2, cta3 = st.columns(3, gap="medium")
-    with cta1:
-        if st.button("Start Detection", key="cta_detect", width="stretch"):
-            if _page_exists("pages/2_Exoplanet_Detection.py"):
-                st.switch_page("pages/2_Exoplanet_Detection.py")
-            else:
-                st.info("Detection page (`pages/2_Exoplanet_Detection.py`) will be built in Stage 3.")
-    with cta2:
-        if st.button("View Analytics", key="cta_analytics", width="stretch"):
-            if _page_exists("pages/3_Analytics_and_Benchmarks.py"):
-                st.switch_page("pages/3_Analytics_and_Benchmarks.py")
-            else:
-                st.info("Analytics page (`pages/3_Analytics_and_Benchmarks.py`) will be built in Stage 3.")
-    with cta3:
-        if st.button("Learn About the Project", key="cta_docs", width="stretch"):
-            st.switch_page("pages/4_About_and_Documentation.py")
 
 
 main()

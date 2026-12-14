@@ -1,185 +1,143 @@
-"""Inference orchestration & optional Proposed-CNN live DeepSHAP service for ExoDetect UI."""
+"""Signal analysis and simplified attribution explanation orchestration for ExoDetect."""
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-from src import load_config, resolve_path
-from src.explainability import compute_deep_shap_values, summarize_case_shap_profile
-from services.input_validator import validate_light_curve_array
-from services.model_loader import discover_models, get_cached_predictor, get_model_spec
+from services.input_validator import InputValidationError, validate_light_curve_array
+from services.logging_utils import get_logger
+from services.model_loader import ModelLoadError, get_predictor
+from src import PROJECT_ROOT, load_config
+from src.explainability import compute_deep_shap_values, summarize_signal_attribution
 
-try:
-    import streamlit as st
-except ImportError:  # pragma: no cover
-    st = None  # type: ignore[assignment]
-
-NEAR_THRESHOLD_MARGIN = 0.10
+logger = get_logger("exodetect.inference_service")
 
 
-def run_prediction(
+class InferenceServiceError(RuntimeError):
+    """User-safe runtime error surfaced cleanly when analysis cannot complete."""
+
+
+def run_signal_analysis(
     raw_input: Any,
-    model_key: str = "proposed",
-    threshold: float | None = None,
     cfg: dict[str, Any] | None = None,
     base_dir: str | Path | None = None,
     predictor: Any | None = None,
-    require_astronet_scale: bool = False,
+    require_normalized_scale: bool = False,
 ) -> dict[str, Any]:
-    """Validate input, load selected checkpoint via cache/service, and execute inference."""
+    """Validate input light curve and return screening prediction without exposing raw errors."""
     cfg = cfg or load_config()
-    spec = get_model_spec(model_key)
-
     validated = validate_light_curve_array(
         raw_input,
-        expected_length=int(cfg.get("data", {}).get("input_length", 201)),
-        num_channels=int(cfg.get("data", {}).get("num_channels", 1)),
-        require_astronet_scale=require_astronet_scale,
+        expected_length=int(cfg.get("input", {}).get("length", 201)),
+        num_channels=int(cfg.get("input", {}).get("channels", 1)),
+        require_normalized_scale=require_normalized_scale,
     )
 
-    if predictor is None:
-        predictor, meta = get_cached_predictor(
-            model_key=spec["key"],
-            cfg=cfg,
-            base_dir=base_dir,
-            threshold=threshold,
-            use_cache=True,
-        )
-    else:
-        meta = spec
-
-    raw_result = predictor.predict(validated["curve"])
-    pc_prob = float(raw_result["pc_probability"])
-    thresh = float(raw_result["threshold"])
+    try:
+        active_predictor = predictor if predictor is not None else get_predictor(cfg=cfg, base_dir=base_dir)
+        result = active_predictor.predict(validated["curve"])
+    except (InputValidationError, ModelLoadError):
+        raise
+    except Exception as exc:
+        logger.exception("Signal analysis failed unexpectedly")
+        raise InferenceServiceError(
+            "Unable to complete the signal analysis right now. Verify your input values and try again."
+        ) from exc
 
     return {
-        **raw_result,
-        "model_key": spec["key"],
-        "model_name": meta.get("display_name", spec["display_name"]),
-        "model_role": meta.get("role", spec["role"]),
-        "checkpoint_path": str(meta.get("checkpoint_path", getattr(predictor, "checkpoint_path", ""))),
-        "supports_live_shap": bool(spec["supports_live_shap"]),
-        "near_threshold": abs(pc_prob - thresh) <= NEAR_THRESHOLD_MARGIN,
-        "distance_from_threshold": round(abs(pc_prob - thresh), 6),
+        **result,
         "input_stats": validated["stats"],
         "input_warnings": validated["warnings"],
     }
 
 
-def load_shap_background(
+def load_reference_background(
     cfg: dict[str, Any] | None = None,
     background_path: str | Path | None = None,
     base_dir: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Load the 50-sample training-only DeepSHAP background distribution read-only."""
+    """Load reference curves for DeepSHAP signal attribution safely."""
     cfg = cfg or load_config()
-    root = Path(base_dir) if base_dir is not None else None
-    rel_default = "assets/shap_background_50.npy"
+    root = Path(base_dir) if base_dir is not None else PROJECT_ROOT
+    rel = cfg.get("app", {}).get("shap_background_path", "assets/shap_background.npy")
     bg_path = (
         Path(background_path)
         if background_path is not None
-        else ((root / rel_default) if root is not None else resolve_path(rel_default))
+        else (Path(rel) if Path(rel).is_absolute() else (root / rel))
     )
 
-    if bg_path.is_file():
-        X_bg = np.load(bg_path, allow_pickle=False).astype(np.float32)
-        if X_bg.ndim != 3 or X_bg.shape[1:] != (201, 1):
-            raise ValueError(f"Invalid SHAP background array shape {X_bg.shape} in {bg_path}.")
-        return {
-            "X_bg": X_bg,
-            "source": str(bg_path),
-            "size": int(X_bg.shape[0]),
-            "strategy": "archived_training_only_reference_50",
-        }
+    if not bg_path.is_file():
+        logger.warning("Reference background array missing at %s", bg_path)
+        raise InferenceServiceError(
+            "Signal explanation reference data is unavailable in this installation."
+        )
 
-    # Optional fallback ONLY if processed dataset + shap_summary.json exist locally.
-    summary_rel = cfg.get("outputs", {}).get("shap_summary_json", "experiments/shap/shap_summary.json")
-    summary_path = (root / summary_rel) if root is not None else resolve_path(summary_rel)
-    proc_rel = Path(cfg.get("data", {}).get("processed_dir", "data/processed")) / "exoplanet_local_view.npz"
-    proc_path = (root / proc_rel) if root is not None else resolve_path(proc_rel)
+    try:
+        bg_arr = np.load(bg_path, allow_pickle=False).astype(np.float32)
+    except Exception as exc:
+        logger.exception("Failed loading reference background from %s", bg_path)
+        raise InferenceServiceError("Unable to load signal explanation reference data.") from exc
 
-    if summary_path.is_file() and proc_path.is_file():
-        summary = json.loads(summary_path.read_text(encoding="utf-8"))
-        indices = np.asarray(summary["background_dataset"]["dataset_indices"], dtype=np.int64)
-        with np.load(proc_path, allow_pickle=False) as data:
-            X_bg = np.asarray(data["X"][indices], dtype=np.float32).reshape(len(indices), 201, 1)
-        return {
-            "X_bg": X_bg,
-            "source": f"{proc_path} (indices from {summary_path.name})",
-            "size": int(X_bg.shape[0]),
-            "strategy": "locked_training_indices_fallback",
-        }
+    expected_len = int(cfg.get("input", {}).get("length", 201))
+    expected_ch = int(cfg.get("input", {}).get("channels", 1))
+    if bg_arr.ndim != 3 or bg_arr.shape[1:] != (expected_len, expected_ch):
+        logger.error("Invalid reference background shape %s at %s", bg_arr.shape, bg_path)
+        raise InferenceServiceError("Signal explanation reference data has an incompatible shape.")
 
-    raise FileNotFoundError(
-        "Training-only SHAP background reference not found (expected 'assets/shap_background_50.npy'). "
-        "Live DeepSHAP explanation is unavailable, though archived Stage 6 SHAP outputs remain viewable."
-    )
+    return {
+        "background": bg_arr,
+        "size": int(bg_arr.shape[0]),
+    }
 
 
-def run_live_shap_explanation(
+def run_signal_explanation(
     raw_input: Any,
-    model_key: str = "proposed",
     cfg: dict[str, Any] | None = None,
     base_dir: str | Path | None = None,
     background_path: str | Path | None = None,
     predictor: Any | None = None,
 ) -> dict[str, Any]:
-    """Compute optional DeepSHAP attributions strictly for the Proposed Residual SE-Attention CNN."""
-    spec = get_model_spec(model_key)
-    if not spec["supports_live_shap"]:
-        raise ValueError(
-            f"Live DeepSHAP is supported only for the Proposed Residual SE-Attention CNN, "
-            f"not '{spec['display_name']}'. Avoid applying DeepSHAP to recurrent/other baselines."
-        )
-
+    """Compute optional per-point attribution showing which regions influenced the model score."""
     cfg = cfg or load_config()
     validated = validate_light_curve_array(
         raw_input,
-        expected_length=int(cfg.get("data", {}).get("input_length", 201)),
-        num_channels=int(cfg.get("data", {}).get("num_channels", 1)),
-        require_astronet_scale=False,
+        expected_length=int(cfg.get("input", {}).get("length", 201)),
+        num_channels=int(cfg.get("input", {}).get("channels", 1)),
+        require_normalized_scale=False,
     )
 
-    if predictor is None:
-        predictor, _ = get_cached_predictor(
-            model_key=spec["key"],
-            cfg=cfg,
-            base_dir=base_dir,
-            use_cache=True,
+    try:
+        active_predictor = predictor if predictor is not None else get_predictor(cfg=cfg, base_dir=base_dir)
+        bg_info = load_reference_background(cfg=cfg, background_path=background_path, base_dir=base_dir)
+        tol = float(cfg.get("explainability", {}).get("additivity_tolerance", 1e-3))
+
+        raw_out = compute_deep_shap_values(
+            model=active_predictor.model,
+            background_inputs=bg_info["background"],
+            target_inputs=validated["tensor"],
+            additivity_tolerance=tol,
         )
-
-    bg_info = load_shap_background(cfg=cfg, background_path=background_path, base_dir=base_dir)
-    additivity_tol = float(cfg.get("explainability", {}).get("additivity_tolerance", 1e-3))
-
-    shap_out = compute_deep_shap_values(
-        model=predictor.model,
-        X_bg=bg_info["X_bg"],
-        X_targets=validated["tensor"],
-        additivity_tolerance=additivity_tol,
-    )
-    sv = np.asarray(shap_out["shap_values"][0], dtype=np.float64)
-    profile = summarize_case_shap_profile(sv, top_k=5)
+        sv = np.asarray(raw_out["shap_values"][0], dtype=np.float64)
+        profile = summarize_signal_attribution(sv, top_k=4)
+    except (InputValidationError, ModelLoadError, InferenceServiceError):
+        raise
+    except Exception as exc:
+        logger.exception("Signal explanation failed unexpectedly")
+        raise InferenceServiceError(
+            "Unable to compute the detailed signal explanation right now."
+        ) from exc
 
     return {
-        "model_key": spec["key"],
-        "model_name": spec["display_name"],
-        "method": "shap.DeepExplainer",
+        "method": raw_out["method"],
         "background_size": bg_info["size"],
-        "background_source": bg_info["source"],
-        "base_value": float(shap_out["base_value"]),
-        "predicted_pc_prob": float(shap_out["model_outputs"][0]),
-        "reconstructed_prob": float(shap_out["reconstructed_outputs"][0]),
-        "additivity_error": float(shap_out["max_additivity_error"]),
-        "computation_sec": round(float(shap_out["elapsed_sec"]), 3),
-        "shap_values": [float(v) for v in sv],
+        "base_value": float(raw_out["base_value"]),
+        "model_score": float(raw_out["model_outputs"][0]),
+        "reconstructed_score": float(raw_out["reconstructed_outputs"][0]),
+        "additivity_error": float(raw_out["max_additivity_error"]),
+        "computation_sec": float(raw_out["elapsed_sec"]),
+        "attributions": [float(v) for v in sv],
         **profile,
     }
-
-
-def get_available_models_summary(cfg: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-    """Convenience wrapper returning model discovery metadata."""
-    return discover_models(cfg=cfg)

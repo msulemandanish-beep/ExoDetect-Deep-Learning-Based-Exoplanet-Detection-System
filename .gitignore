@@ -17,26 +17,14 @@ venv/
 env/
 ENV/
 
-# Jupyter / IDE
-.ipynb_checkpoints/
+# Editors / OS
 .vscode/
 .idea/
-
-# OS files
 .DS_Store
 Thumbs.db
 
-# Raw and processed dataset files (downloaded locally via scripts/download_dataset.py)
-data/raw/*
-!data/raw/.gitkeep
-data/processed/*
-!data/processed/.gitkeep
-
-# Temporary files
+# Logs and temporary files
 *.tmp
 *.bak
 *.log
-
-# Local course PDFs and lecture materials (kept locally only)
-AIC380_*.pdf
-ANN & DL Lectures/
+logs/
